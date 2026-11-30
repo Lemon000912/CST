@@ -16,6 +16,7 @@ import type {
 import { getLlmChatCompletionsUrl, getOpenAiKey, getOpenAiModel } from "./openaiKey";
 import { getPersonaId } from "./persona";
 import { getAuthToken, getEffectiveUserId } from "./authSession";
+import { getGuestToken, guestTokenHeader, refreshSchoolGuestToken } from "./guestToken";
 import { getOutputAvoidanceForRequest } from "./outputPreferences";
 import { createUuid } from "./uuid";
 
@@ -318,7 +319,8 @@ export async function fetchUserSkillFavoriteKeywords(): Promise<string[] | undef
   const t = getAuthToken();
   try {
     const res = await fetch("/api/v1/user/skill", {
-      headers: t ? { Authorization: `Bearer ${t}` } : {},
+      credentials: "same-origin",
+      headers: t ? { Authorization: `Bearer ${t}` } : guestTokenHeader(),
     });
     if (!res.ok) return undefined;
     const j = (await res.json()) as { favoriteKeywords?: unknown };
@@ -377,7 +379,12 @@ function headersJson(extra?: Record<string, string>): HeadersInit {
     ...extra,
   };
   const t = getAuthToken();
-  if (t) h.Authorization = `Bearer ${t}`;
+  if (t) {
+    h.Authorization = `Bearer ${t}`;
+  } else {
+    const guestToken = getGuestToken();
+    if (guestToken) h["X-Guest-Token"] = guestToken;
+  }
   const k = getOpenAiKey();
   if (k) h["X-OpenAI-Key"] = k;
   const m = getOpenAiModel();
@@ -557,13 +564,23 @@ export async function* searchPapersV1Stream(
     });
     let res: Response;
     let pendingOperationAttempts = 0;
+    let guestAuthRetried = false;
     while (true) {
       res = await fetch("/api/v1/search/stream", {
         method: "POST",
+        credentials: "same-origin",
         headers: headersJson({ "Idempotency-Key": idempotencyKey, ...(opts.guestChallenge ? { "X-Guest-Challenge": opts.guestChallenge } : {}) }),
         signal: controller.signal,
         body: requestBody,
       });
+      if (res.status === 401 && !getAuthToken() && !guestAuthRetried) {
+        const cloned = await res.clone().json().catch(() => null) as { code?: string } | null;
+        if (cloned?.code === "authentication-required") {
+          guestAuthRetried = true;
+          const refreshed = await refreshSchoolGuestToken(controller.signal);
+          if (refreshed) continue;
+        }
+      }
       if (res.status !== 202) break;
 
       let pendingError: { error?: string; code?: string } = {};
@@ -693,6 +710,7 @@ export type PdfSourceJob = {
 /** 查询独立 PDF 旁路状态；只返回已经验证并保存的 PDF。 */
 export async function getCachedPdfSources(parentOperationId: string): Promise<PdfSourceJob> {
   const res = await fetch(`/api/v1/search/${encodeURIComponent(parentOperationId)}/pdf-sources`, {
+    credentials: "same-origin",
     headers: headersJson(),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -771,9 +789,10 @@ export async function extractUploadedDocument(
   try {
     res = await fetch("/api/v1/extract", {
       method: "POST",
+      credentials: "same-origin",
       headers: {
         "X-User-Id": getEffectiveUserId(),
-        ...(getAuthToken() ? { Authorization: `Bearer ${getAuthToken()}` } : {}),
+        ...(getAuthToken() ? { Authorization: `Bearer ${getAuthToken()}` } : guestTokenHeader()),
       },
       body: fd,
     });
@@ -898,6 +917,7 @@ export async function fulfillPdf(opts: {
     try {
       res = await fetch("/api/v1/pdfs/fulfill", {
         method: "POST",
+        credentials: "same-origin",
         headers: headersJson({ "Idempotency-Key": idempotencyKey }),
         body: requestBody,
       });
@@ -987,7 +1007,10 @@ export async function fetchChatSessionsFromServer(knownRevision:number|null=null
   deletedSessionIds?:string[];
   notModified?:boolean;
 } | null> {
-  const res = await fetch(knownRevision===null?"/api/v1/chat/sessions":`/api/v1/chat/sessions?revision=${knownRevision}`, { headers: headersJson() });
+  const res = await fetch(knownRevision===null?"/api/v1/chat/sessions":`/api/v1/chat/sessions?revision=${knownRevision}`, {
+    credentials: "same-origin",
+    headers: headersJson(),
+  });
   if (res.status === 401) return null;
   if (!res.ok) {
     throw new Error(`读取会话失败（${res.status}）`);
@@ -1027,6 +1050,7 @@ export async function saveChatSessionsToServer(
 }> {
   const res = await fetch("/api/v1/chat/sessions", {
     method: "PUT",
+    credentials: "same-origin",
     headers: headersJson(),
     body: JSON.stringify({
       sessions,
@@ -1094,6 +1118,7 @@ export async function requestPaperChartFromPapers(
   const idempotencyKey = opts.idempotencyKey ?? createIdempotencyKey();
   const res = await fetch("/api/v1/chart/from-papers", {
     method: "POST",
+    credentials: "same-origin",
     headers: headersJson({ "Idempotency-Key": idempotencyKey }),
     body: JSON.stringify({
       parentOperationId: opts.parentOperationId,
@@ -1264,6 +1289,7 @@ export async function requestFlowchartArtifact(opts: {
 }): Promise<FlowchartArtifactResult> {
   const res = await fetch("/api/v1/artifacts/flowchart", {
     method: "POST",
+    credentials: "same-origin",
     headers: headersJson(),
     body: JSON.stringify({
       synthesisMarkdown: opts.synthesisMarkdown?.trim().slice(0, 80_000) || undefined,
@@ -1295,6 +1321,7 @@ export async function downloadPptxArtifact(opts: {
 }): Promise<Blob> {
   const res = await fetch("/api/v1/artifacts/pptx", {
     method: "POST",
+    credentials: "same-origin",
     headers: headersJson(),
     body: JSON.stringify({
       synthesisMarkdown: opts.synthesisMarkdown?.trim().slice(0, 80_000) || undefined,
@@ -1327,6 +1354,7 @@ async function downloadDocumentArtifact(
 ): Promise<Blob> {
   const res = await fetch(`/api/v1/artifacts/${format}`, {
     method: "POST",
+    credentials: "same-origin",
     headers: headersJson(),
     body: JSON.stringify({
       synthesisMarkdown: opts.synthesisMarkdown?.trim().slice(0, 80_000) || undefined,
@@ -1381,6 +1409,7 @@ export async function requestGenerateDataTable(
 }> {
   const res = await fetch("/api/v1/data-table/generate", {
     method: "POST",
+    credentials: "same-origin",
     headers: headersJson(),
     body: JSON.stringify({
       papers: papers.map(slimPaperForChartApi),

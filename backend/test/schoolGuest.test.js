@@ -11,7 +11,7 @@ Object.assign(process.env, { SQLITE_FILE: file, APP_EDITION: "school", DATABASE_
   USE_POSTGRES: "false", JWT_SECRET: "unit-test-secret-01234567890123456789", SCHOOL_GUEST_LIMIT: "2",
   SCHOOL_GUEST_NEW_PER_IP_HOUR: "1", SCHOOL_GUEST_DAILY_REQUESTS: "3", TURNSTILE_SECRET_KEY: "" });
 const { initSchoolGuest, schoolGuestRouter, schoolChatAccess } = await import("../schoolGuest.js");
-const { resolveClientIp } = await import("../auth.js");
+const { parseSchoolGuestVisitorId, resolveClientIp, signSchoolGuestToken } = await import("../auth.js");
 const { beginBillableOperation, completeBillableOperation, failBillableOperation } = await import("../billing.js");
 const {
   createUserRecord,
@@ -158,4 +158,121 @@ test("school guest default allowance is 5 when SCHOOL_GUEST_LIMIT is unset", asy
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.equal(data.remaining, 5);
+  assert.match(data.guestToken, /^[\da-f-]{36}\.[\da-f]{64}$/);
+  const cookies = res.headers.getSetCookie();
+  assert.equal(cookies.length, 1);
+  assert.match(cookies[0], /SameSite=Lax/i);
+  assert.doesNotMatch(cookies[0], /SameSite=Strict/i);
+});
+
+test("school guest supports X-Guest-Token fallback when WebView drops cookies and prioritizes cookie", async (t) => {
+  await initDatabase();
+  await initSchoolGuest();
+  const rejectAccount = (_req, res) => res.status(401).json({ error: "未提供令牌", code: "authentication-required" });
+  const app = express().use(express.json()).use("/guest", schoolGuestRouter());
+  app.post("/search", schoolChatAccess(rejectAccount, { search: true }), async (req, res) => {
+    const userId = req.auth.userId;
+    const idempotencyKey = req.get("Idempotency-Key");
+    const { operation, replayed } = await beginBillableOperation({
+      userId,
+      operationType: "search",
+      idempotencyKey,
+      request: req.body,
+      allowZeroBalance: true,
+    });
+    if (!replayed) {
+      await completeBillableOperation({
+        operationId: operation.id,
+        leaseToken: operation.leaseToken,
+        userId,
+        costUnits: 0,
+        result: { synthesis: req.body.query },
+      });
+    }
+    res.json({ ok: true, userId });
+  });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  t.after(async () => {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. HTTPS proxy header sets Secure, HTTP proxy header omits Secure
+  const prevEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  try {
+    const httpsRes = await fetch(`${baseUrl}/guest/status`, { headers: { "X-Forwarded-Proto": "https" } });
+    assert.match(httpsRes.headers.getSetCookie()[0], /;\s*Secure/i);
+    const httpRes = await fetch(`${baseUrl}/guest/status`, { headers: { "X-Forwarded-Proto": "http" } });
+    assert.doesNotMatch(httpRes.headers.getSetCookie()[0], /;\s*Secure/i);
+  } finally {
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+  }
+
+  // 2. Simulate Android WeChat WebView dropping cookies completely: only X-Guest-Token is sent
+  const prevDaily = process.env.SCHOOL_GUEST_DAILY_REQUESTS;
+  process.env.SCHOOL_GUEST_DAILY_REQUESTS = "20";
+  try {
+    const statusRes = await fetch(`${baseUrl}/guest/status`);
+    const statusData = await statusRes.json();
+    const guestToken = statusData.guestToken;
+    assert.match(guestToken, /^[\da-f-]{36}\.[\da-f]{64}$/);
+
+    const searchRes = await fetch(`${baseUrl}/search`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": randomUUID(),
+        "X-Guest-Token": guestToken,
+        "X-Forwarded-For": "wechat-android-ip",
+      },
+      body: JSON.stringify({ query: "hello from android wechat" }),
+    });
+    assert.equal(searchRes.status, 200);
+    const searchJson = await searchRes.json();
+    assert.equal(searchJson.userId, statusData.scope);
+
+    // Remaining quota persists across reloads via X-Guest-Token alone
+    const statusAfter = await (await fetch(`${baseUrl}/guest/status`, {
+      headers: { "X-Guest-Token": guestToken },
+    })).json();
+    assert.equal(statusAfter.scope, statusData.scope);
+    assert.equal(statusAfter.remaining, statusData.remaining - 1);
+
+    // 3. Forged X-Guest-Token is rejected with 401
+    const forgedRes = await fetch(`${baseUrl}/search`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": randomUUID(),
+        "X-Guest-Token": `${randomUUID()}.${"0".repeat(64)}`,
+      },
+      body: JSON.stringify({ query: "forged" }),
+    });
+    assert.equal(forgedRes.status, 401);
+  } finally {
+    if (prevDaily === undefined) delete process.env.SCHOOL_GUEST_DAILY_REQUESTS;
+    else process.env.SCHOOL_GUEST_DAILY_REQUESTS = prevDaily;
+  }
+
+  // 4. Cookie takes precedence over X-Guest-Token when both are present
+  const cookieVisitor = randomUUID();
+  const headerVisitor = randomUUID();
+  const resolvedBoth = parseSchoolGuestVisitorId({
+    headers: {
+      cookie: `cst_school_trial=${signSchoolGuestToken(cookieVisitor)}`,
+      "x-guest-token": signSchoolGuestToken(headerVisitor),
+    },
+  });
+  assert.equal(resolvedBoth, cookieVisitor);
+  const resolvedHeaderOnly = parseSchoolGuestVisitorId({
+    headers: {
+      "x-guest-token": signSchoolGuestToken(headerVisitor),
+    },
+  });
+  assert.equal(resolvedHeaderOnly, headerVisitor);
 });

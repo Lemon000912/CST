@@ -1,12 +1,25 @@
 import { randomUUID } from "node:crypto";
 import express from "express";
 import { getSqliteDb, pgPool, withDatabaseTransaction } from "./db.js";
-import { SCHOOL_GUEST_COOKIE, parseSchoolGuestVisitorId, resolveClientIp, schoolGuestDigest } from "./auth.js";
+import { SCHOOL_GUEST_COOKIE, parseSchoolGuestVisitorId, resolveClientIp, schoolGuestDigest, signSchoolGuestToken } from "./auth.js";
 
 const COOKIE = SCHOOL_GUEST_COOKIE;
 const PATH = "/api/v1";
 const HOUR = 3600000;
 const LEASE = 60 * 60000;
+
+function isHttpsRequest(req) {
+  if (req.secure) return true;
+  const forwardedProto = String(req.get?.("x-forwarded-proto") ?? req.headers?.["x-forwarded-proto"] ?? "")
+    .split(",")[0].trim().toLowerCase();
+  if (forwardedProto === "https") return true;
+  if (forwardedProto === "http") return false;
+  const origin = String(req.get?.("origin") ?? req.get?.("referer") ?? req.headers?.origin ?? req.headers?.referer ?? "")
+    .trim().toLowerCase();
+  if (origin.startsWith("https://")) return true;
+  if (origin.startsWith("http://")) return false;
+  return process.env.NODE_ENV === "production";
+}
 
 function limit(name, fallback) {
   const value = process.env[name]?.trim();
@@ -113,15 +126,20 @@ export function schoolGuestRouter() {
       res.set("Cache-Control", "no-store");
       const visitor = visitorId(req);
       const id = visitor || randomUUID();
-      const cookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict" };
-      // Retain the signed ID (and used quota) from the old, narrower cookie.
-      res.clearCookie(COOKIE, { ...cookieOptions, path: "/api/v1/guest" });
-      res.cookie(COOKIE, id + "." + schoolGuestDigest("cookie", id), {
+      const token = signSchoolGuestToken(id);
+      const cookieOptions = { httpOnly: true, secure: isHttpsRequest(req), sameSite: "lax" };
+      // Only clear the legacy narrower cookie when duplicate guest cookies exist,
+      // avoiding dual Set-Cookie headers on Android WeChat WebView.
+      const guestCookieCount = (String(req.headers?.cookie ?? "").match(/(?:^|;\s*)cst_school_trial=/g) || []).length;
+      if (guestCookieCount > 1) {
+        res.clearCookie(COOKIE, { ...cookieOptions, path: "/api/v1/guest" });
+      }
+      res.cookie(COOKIE, token, {
         ...cookieOptions, path: PATH, maxAge: 365 * 24 * HOUR,
       });
       if (visitor) await withDatabaseTransaction(tx => reconcile(tx, id));
       const rows = visitor ? await history(id) : [];
-      res.json({ remaining: Math.max(0, allowance() - rows.length), scope: guestUserId(id),
+      res.json({ remaining: Math.max(0, allowance() - rows.length), scope: guestUserId(id), guestToken: token,
         answers: rows.filter(row => typeof row.answer === "string") });
     } catch (e) { next(e); }
   });

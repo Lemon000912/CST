@@ -1,6 +1,7 @@
 import type { PointBalance } from "./types";
 import type { AuthProfile } from "./authSession";
 import { setAuthSession } from "./authSession";
+import { guestTokenHeader } from "./guestToken";
 
 type UserDto = { id: string; username: string; billing?: PointBalance };
 type AuthJson = { error?: string; code?: string; token?: string; user?: UserDto; billing?: PointBalance };
@@ -55,7 +56,8 @@ async function postAuth(
   try {
     res = await fetch(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...guestTokenHeader() },
       body: JSON.stringify(body),
     });
   } catch (e) {
@@ -167,6 +169,7 @@ export async function apiIsWechatLoginAvailable(): Promise<boolean> {
 
 export async function apiStartWechatLoginEmbed(): Promise<{ authorizationUrl: string }> {
   const response = await fetch("/api/v1/auth/wechat/start?display=embed", {
+    credentials: "same-origin",
     headers: { Accept: "application/json" },
   });
   const text = await response.text();
@@ -189,7 +192,8 @@ export async function apiCompleteWechatLogin(): Promise<
 > {
   const response = await fetch("/api/v1/auth/wechat/session", {
     method: "POST",
-    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    headers: { Accept: "application/json", ...guestTokenHeader() },
   });
   const text = await response.text();
   const data = parseAuthJson(text) as AuthJson & Partial<WechatBindingState>;
@@ -204,6 +208,7 @@ export async function apiCompleteWechatLogin(): Promise<
 export async function apiSendWechatBindSmsCode(phone: string): Promise<{ expiresIn: number }> {
   const response = await fetch("/api/v1/auth/wechat/sms/send", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ phone: phone.trim() }),
   });
@@ -225,7 +230,8 @@ export async function apiBindWechatPhone(input: {
 > {
   const response = await fetch("/api/v1/auth/wechat/bind", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...guestTokenHeader() },
     body: JSON.stringify({
       phone: input.phone.trim(),
       smsCode: input.smsCode.trim(),

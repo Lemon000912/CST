@@ -67,14 +67,18 @@ function getJwtSecret() {
 }
 
 export const SCHOOL_GUEST_COOKIE = "cst_school_trial";
+export const SCHOOL_GUEST_HEADER = "x-guest-token";
 
 export function schoolGuestDigest(purpose, value) {
   return createHmac("sha256", getJwtSecret()).update(`school-guest:${purpose}:${value}`).digest("hex");
 }
 
-export function parseSchoolGuestVisitorId(req) {
-  const raw = parseRequestCookies(req)[SCHOOL_GUEST_COOKIE];
-  const match = typeof raw === "string" ? raw.match(/^([\da-f-]{36})\.([\da-f]{64})$/) : null;
+export function signSchoolGuestToken(visitorId) {
+  return `${visitorId}.${schoolGuestDigest("cookie", visitorId)}`;
+}
+
+export function verifySchoolGuestToken(raw) {
+  const match = typeof raw === "string" ? raw.trim().match(/^([\da-f-]{36})\.([\da-f]{64})$/) : null;
   if (!match) return null;
   try {
     const expected = schoolGuestDigest("cookie", match[1]);
@@ -83,6 +87,14 @@ export function parseSchoolGuestVisitorId(req) {
   } catch {
     return null;
   }
+}
+
+export function parseSchoolGuestVisitorId(req) {
+  const fromCookie = verifySchoolGuestToken(parseRequestCookies(req)[SCHOOL_GUEST_COOKIE]);
+  if (fromCookie) return fromCookie;
+  const rawHeader = req?.headers?.[SCHOOL_GUEST_HEADER];
+  const headerValue = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  return verifySchoolGuestToken(headerValue);
 }
 
 /**

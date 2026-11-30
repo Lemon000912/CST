@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatSession } from "./types";
 import type { AppEdition } from "./edition";
+import { guestTokenHeader, setGuestToken } from "./guestToken";
 
 const PENDING_GUEST_SCOPE_KEY = "paper-query-pending-guest-scope-v1:school";
 const GUEST_DRAFT_KEY = (edition: AppEdition) => `paper-query-input-draft-v1:${edition}`;
@@ -40,6 +41,7 @@ export function consumePendingInputDraft(edition: AppEdition): string {
 type Trial = {
   remaining: number;
   scope: string;
+  guestToken?: string;
   answers: { requestId?: string; sessionId?: string; started?: number; question: string; answer: string; sources: { title: string; doi: string }[] }[];
 };
 type Turnstile = {
@@ -97,11 +99,17 @@ export function useSchoolGuest(onLogin?: (register: boolean) => void) {
   useEffect(() => {
     if (!onLogin) return;
     const controller = new AbortController();
-    fetch("/api/v1/guest/status", { signal: controller.signal, cache: "no-store" })
+    fetch("/api/v1/guest/status", {
+      signal: controller.signal,
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: guestTokenHeader(),
+    })
       .then(async res => {
         if (!res.ok) throw Error();
         const state: Trial = await res.json();
         if (!controller.signal.aborted) {
+          setGuestToken(state.guestToken);
           rememberPendingGuestScope(state.scope);
           setTrial(state);
           setError("");
