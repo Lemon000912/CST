@@ -23,3 +23,8 @@ export function isBusinessAppEdition(edition) {
   const normalized = normalizeAppEdition(edition);
   return normalized === "enterprise" || normalized === "finance";
 }
+
+export function isGuestEnabledAppEdition(edition) {
+  const normalized = normalizeAppEdition(edition);
+  return normalized === "school" || normalized === "enterprise";
+}

@@ -732,6 +732,7 @@ export async function submitFeedback(payload: {
 }): Promise<void> {
   const res = await fetch("/api/v1/feedback", {
     method: "POST",
+    credentials: "same-origin",
     headers: headersJson(),
     body: JSON.stringify({
       ...payload,
@@ -995,7 +996,7 @@ function slimPaperForChartApi(p: Paper) {
 
 /** 从服务端加载聊天会话（登录用户，后端持久化） */
 export async function cancelBillingOperation(operationId: string): Promise<void> {
-  const res = await fetch(`/api/v1/billing/operations/${encodeURIComponent(operationId)}/cancel`, { method: "POST", headers: headersJson() });
+  const res = await fetch(`/api/v1/billing/operations/${encodeURIComponent(operationId)}/cancel`, { method: "POST", credentials: "same-origin", headers: headersJson() });
   if (!res.ok && res.status !== 404) throw new Error(`取消操作失败（HTTP ${res.status}）`);
 }
 

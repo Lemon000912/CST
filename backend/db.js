@@ -35,6 +35,10 @@ const USE_POSTGRES = process.env.USE_POSTGRES === "true" || !!process.env.DATABA
 const POSTGRES_URL = process.env.POSTGRES_URL || process.env.DATABASE_URL;
 export const INITIAL_POINT_GRANT_UNITS = 17_000;
 
+export function initialPointGrantUnits(edition = getConfiguredAppEdition()) {
+  return edition === "school" ? INITIAL_POINT_GRANT_UNITS : 0;
+}
+
 // ==================== PostgreSQL 连接池 ====================
 let pgPool = null;
 if (POSTGRES_URL) {
@@ -1249,39 +1253,45 @@ export async function getSearchHistory(limit = 50) {
 // ==================== 用户认证 ====================
 export async function createUserRecord(id, username, passwordHash, email = null, phone = null) {
   const ts = Date.now();
+  const edition = getConfiguredAppEdition();
+  const grantUnits = initialPointGrantUnits(edition);
   return withDatabaseTransaction(async (tx) => {
     if (tx.dialect === "postgres") {
       await tx.run(
         `INSERT INTO users (id, username, password_hash, email, phone, created_at, edition) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [id, username, passwordHash, email, phone, ts, getConfiguredAppEdition()],
+        [id, username, passwordHash, email, phone, ts, edition],
       );
       await tx.run(
         `INSERT INTO point_wallets (user_id, balance_units, created_at, updated_at) VALUES ($1,$2,$3,$3)`,
-        [id, INITIAL_POINT_GRANT_UNITS, ts],
+        [id, grantUnits, ts],
       );
-      await tx.run(
-        `INSERT INTO point_ledger
-         (id, user_id, operation_id, entry_type, idempotency_key, delta_units, balance_after_units, metadata_json, created_at)
-         VALUES ($1,$2,NULL,'signup_grant',$3,$4,$4,$5,$6)`,
-        [crypto.randomUUID(), id, "signup_grant", INITIAL_POINT_GRANT_UNITS, JSON.stringify({ reason: "signup" }), ts],
-      );
+      if (grantUnits > 0) {
+        await tx.run(
+          `INSERT INTO point_ledger
+           (id, user_id, operation_id, entry_type, idempotency_key, delta_units, balance_after_units, metadata_json, created_at)
+           VALUES ($1,$2,NULL,'signup_grant',$3,$4,$4,$5,$6)`,
+          [crypto.randomUUID(), id, "signup_grant", grantUnits, JSON.stringify({ reason: "signup" }), ts],
+        );
+      }
     } else {
       await tx.run(
         `INSERT INTO users (id, username, password_hash, email, phone, created_at, edition) VALUES (?,?,?,?,?,?,?)`,
-        [id, username, passwordHash, email, phone, ts, getConfiguredAppEdition()],
+        [id, username, passwordHash, email, phone, ts, edition],
       );
       await tx.run(
         `INSERT INTO point_wallets (user_id, balance_units, created_at, updated_at) VALUES (?,?,?,?)`,
-        [id, INITIAL_POINT_GRANT_UNITS, ts, ts],
+        [id, grantUnits, ts, ts],
       );
-      await tx.run(
-        `INSERT INTO point_ledger
-         (id, user_id, operation_id, entry_type, idempotency_key, delta_units, balance_after_units, metadata_json, created_at)
-         VALUES (?,?,NULL,'signup_grant',?,?,?,?,?)`,
-        [crypto.randomUUID(), id, "signup_grant", INITIAL_POINT_GRANT_UNITS, INITIAL_POINT_GRANT_UNITS, JSON.stringify({ reason: "signup" }), ts],
-      );
+      if (grantUnits > 0) {
+        await tx.run(
+          `INSERT INTO point_ledger
+           (id, user_id, operation_id, entry_type, idempotency_key, delta_units, balance_after_units, metadata_json, created_at)
+           VALUES (?,?,NULL,'signup_grant',?,?,?,?,?)`,
+          [crypto.randomUUID(), id, "signup_grant", grantUnits, grantUnits, JSON.stringify({ reason: "signup" }), ts],
+        );
+      }
     }
-    return { id, username, balanceUnits: INITIAL_POINT_GRANT_UNITS };
+    return { id, username, balanceUnits: grantUnits };
   });
 }
 
@@ -1518,40 +1528,46 @@ export async function bindWechatIdentityByVerifiedPhone({ identity, phone, newUs
         }
       }
 
+      const edition = getConfiguredAppEdition();
+      const grantUnits = initialPointGrantUnits(edition);
       if (tx.dialect === "postgres") {
         await tx.run(
           `INSERT INTO users (id, username, password_hash, email, phone, created_at, edition)
            VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [newUser.id, newUser.username, newUser.passwordHash, newUser.email ?? null, normalizedPhone, ts, getConfiguredAppEdition()],
+          [newUser.id, newUser.username, newUser.passwordHash, newUser.email ?? null, normalizedPhone, ts, edition],
         );
         await tx.run(
           `INSERT INTO point_wallets (user_id, balance_units, created_at, updated_at)
            VALUES ($1,$2,$3,$3)`,
-          [newUser.id, INITIAL_POINT_GRANT_UNITS, ts],
+          [newUser.id, grantUnits, ts],
         );
-        await tx.run(
-          `INSERT INTO point_ledger
-           (id, user_id, operation_id, entry_type, idempotency_key, delta_units, balance_after_units, metadata_json, created_at)
-           VALUES ($1,$2,NULL,'signup_grant',$3,$4,$4,$5,$6)`,
-          [crypto.randomUUID(), newUser.id, "signup_grant", INITIAL_POINT_GRANT_UNITS, JSON.stringify({ reason: "wechat_signup" }), ts],
-        );
+        if (grantUnits > 0) {
+          await tx.run(
+            `INSERT INTO point_ledger
+             (id, user_id, operation_id, entry_type, idempotency_key, delta_units, balance_after_units, metadata_json, created_at)
+             VALUES ($1,$2,NULL,'signup_grant',$3,$4,$4,$5,$6)`,
+            [crypto.randomUUID(), newUser.id, "signup_grant", grantUnits, JSON.stringify({ reason: "wechat_signup" }), ts],
+          );
+        }
       } else {
         await tx.run(
           `INSERT INTO users (id, username, password_hash, email, phone, created_at, edition)
            VALUES (?,?,?,?,?,?,?)`,
-          [newUser.id, newUser.username, newUser.passwordHash, newUser.email ?? null, normalizedPhone, ts, getConfiguredAppEdition()],
+          [newUser.id, newUser.username, newUser.passwordHash, newUser.email ?? null, normalizedPhone, ts, edition],
         );
         await tx.run(
           `INSERT INTO point_wallets (user_id, balance_units, created_at, updated_at)
            VALUES (?,?,?,?)`,
-          [newUser.id, INITIAL_POINT_GRANT_UNITS, ts, ts],
+          [newUser.id, grantUnits, ts, ts],
         );
-        await tx.run(
-          `INSERT INTO point_ledger
-           (id, user_id, operation_id, entry_type, idempotency_key, delta_units, balance_after_units, metadata_json, created_at)
-           VALUES (?,?,NULL,'signup_grant',?,?,?,?,?)`,
-          [crypto.randomUUID(), newUser.id, "signup_grant", INITIAL_POINT_GRANT_UNITS, INITIAL_POINT_GRANT_UNITS, JSON.stringify({ reason: "wechat_signup" }), ts],
-        );
+        if (grantUnits > 0) {
+          await tx.run(
+            `INSERT INTO point_ledger
+             (id, user_id, operation_id, entry_type, idempotency_key, delta_units, balance_after_units, metadata_json, created_at)
+             VALUES (?,?,NULL,'signup_grant',?,?,?,?,?)`,
+            [crypto.randomUUID(), newUser.id, "signup_grant", grantUnits, grantUnits, JSON.stringify({ reason: "wechat_signup" }), ts],
+          );
+        }
       }
       user = {
         id: newUser.id,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import App from "./App";
-import { APP_EDITION } from "./edition";
+import { APP_EDITION, isGuestEnabledEdition } from "./edition";
 import LoginScreen from "./LoginScreen";
 import { clearAuthSession, getAuthToken } from "./authSession";
 
@@ -70,10 +70,11 @@ export default function AuthGate() {
     );
   }
 
-  const guest = !token && APP_EDITION === "school" && entry === "guest";
+  const guestSupported = isGuestEnabledEdition(APP_EDITION);
+  const guest = !token && guestSupported && entry === "guest";
   if (!token && !guest) {
     return <LoginScreen edition={APP_EDITION} onLoggedIn={onLoggedIn} initialRegister={entry === "register"}
-      onGuest={APP_EDITION === "school" ? () => setEntry("guest") : undefined} />;
+      onGuest={guestSupported ? () => setEntry("guest") : undefined} />;
   }
 
   return (

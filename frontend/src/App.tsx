@@ -23,7 +23,7 @@ import { splitSynthesisMarkdown } from "./synthesisSections";
 import { PasswordInputWithToggle } from "./PasswordInputWithToggle";
 import { APP_NAME } from "./branding";
 import { AppLogo } from "./AppLogo";
-import { getEditionLogo } from "./edition";
+import { getEditionLogo, isGuestEnabledEdition } from "./edition";
 import type { AppEdition } from "./edition";
 import { LoadingIndicator, LoadingSpinner, RhinoAnimation } from "./LoadingIndicator";
 import {
@@ -3122,8 +3122,8 @@ export default function App({
         return;
       }
       let local = await loadDurableSessions(sessionOwner, edition);
-      if (!guestMode && edition === "school") {
-        const pendingGuestScope = consumePendingGuestScope();
+      if (!guestMode && isGuestEnabledEdition(edition)) {
+        const pendingGuestScope = consumePendingGuestScope(edition);
         if (pendingGuestScope && pendingGuestScope !== sessionOwner) {
           const guestLocal = removeEmptySessions(
             recoverInterruptedSearchSessions(await loadDurableSessions(pendingGuestScope, edition)),

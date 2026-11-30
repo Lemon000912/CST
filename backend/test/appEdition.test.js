@@ -5,6 +5,7 @@ import {
   getConfiguredAppEdition,
   isBusinessAppEdition,
   isEnterpriseAppEdition,
+  isGuestEnabledAppEdition,
   normalizeAppEdition,
 } from "../appEdition.js";
 
@@ -16,6 +17,9 @@ test("application edition is fixed from server configuration", () => {
   assert.equal(getConfiguredAppEdition({ APP_EDITION: "enterprise" }), "enterprise");
   assert.equal(isEnterpriseAppEdition("enterprise"), true);
   assert.equal(isEnterpriseAppEdition("school"), false);
+  assert.equal(isGuestEnabledAppEdition("school"), true);
+  assert.equal(isGuestEnabledAppEdition("enterprise"), true);
+  assert.equal(isGuestEnabledAppEdition("finance"), false);
   assert.equal(normalizeAppEdition("finance"), "finance");
   assert.equal(normalizeAppEdition("数智通 金融"), "finance");
   assert.equal(normalizeAppEdition("数智通|金融"), "finance");

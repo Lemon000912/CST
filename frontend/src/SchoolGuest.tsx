@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatSession } from "./types";
-import type { AppEdition } from "./edition";
+import { APP_EDITION, type AppEdition } from "./edition";
 import { guestTokenHeader, setGuestToken } from "./guestToken";
 
-const PENDING_GUEST_SCOPE_KEY = "paper-query-pending-guest-scope-v1:school";
+const PENDING_GUEST_SCOPE_KEY = (edition: AppEdition = APP_EDITION) =>
+  `paper-query-pending-guest-scope-v1:${edition}`;
 const GUEST_DRAFT_KEY = (edition: AppEdition) => `paper-query-input-draft-v1:${edition}`;
 
-export function rememberPendingGuestScope(scope?: string | null): void {
+export function rememberPendingGuestScope(scope?: string | null, edition: AppEdition = APP_EDITION): void {
   if (!scope || !scope.startsWith("trial-")) return;
-  try { sessionStorage.setItem(PENDING_GUEST_SCOPE_KEY, scope); } catch { /* ignore */ }
+  try { sessionStorage.setItem(PENDING_GUEST_SCOPE_KEY(edition), scope); } catch { /* ignore */ }
 }
 
-export function consumePendingGuestScope(): string | null {
+export function consumePendingGuestScope(edition: AppEdition = APP_EDITION): string | null {
   try {
-    const scope = sessionStorage.getItem(PENDING_GUEST_SCOPE_KEY);
-    if (scope) sessionStorage.removeItem(PENDING_GUEST_SCOPE_KEY);
+    const key = PENDING_GUEST_SCOPE_KEY(edition);
+    const scope = sessionStorage.getItem(key);
+    if (scope) sessionStorage.removeItem(key);
     return scope && scope.startsWith("trial-") ? scope : null;
   } catch {
     return null;

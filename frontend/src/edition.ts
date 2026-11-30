@@ -11,6 +11,10 @@ export function getAppEdition(): AppEdition {
   return APP_EDITION;
 }
 
+export function isGuestEnabledEdition(edition: AppEdition = APP_EDITION): boolean {
+  return edition === "school" || edition === "enterprise";
+}
+
 export function getEditionLogo(edition: AppEdition = APP_EDITION): string {
   return edition === "finance"
     ? "/finance-logo.png"

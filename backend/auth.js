@@ -34,7 +34,7 @@ import {
   getWechatTicket,
   updateWechatTicket,
 } from "./wechatOAuth.js";
-import { getConfiguredAppEdition, isBusinessAppEdition } from "./appEdition.js";
+import { getConfiguredAppEdition, isBusinessAppEdition, isGuestEnabledAppEdition, normalizeAppEdition } from "./appEdition.js";
 
 // jose 6 uses the Web Crypto API. Node 20+ exposes it globally, while the
 // production Node 18 runtime requires wiring in Node's built-in implementation.
@@ -69,19 +69,30 @@ function getJwtSecret() {
 export const SCHOOL_GUEST_COOKIE = "cst_school_trial";
 export const SCHOOL_GUEST_HEADER = "x-guest-token";
 
-export function schoolGuestDigest(purpose, value) {
-  return createHmac("sha256", getJwtSecret()).update(`school-guest:${purpose}:${value}`).digest("hex");
+export function getGuestCookieName(edition = getConfiguredAppEdition()) {
+  const normalized = normalizeAppEdition(edition);
+  return normalized === "school" ? SCHOOL_GUEST_COOKIE : `cst_${normalized}_trial`;
 }
 
-export function signSchoolGuestToken(visitorId) {
-  return `${visitorId}.${schoolGuestDigest("cookie", visitorId)}`;
+export function guestUserIdForVisitor(visitor, edition = getConfiguredAppEdition()) {
+  const normalized = normalizeAppEdition(edition);
+  return normalized === "school" ? `trial-${visitor}` : `trial-${normalized}-${visitor}`;
 }
 
-export function verifySchoolGuestToken(raw) {
+export function schoolGuestDigest(purpose, value, edition = getConfiguredAppEdition()) {
+  const normalized = normalizeAppEdition(edition);
+  return createHmac("sha256", getJwtSecret()).update(`${normalized}-guest:${purpose}:${value}`).digest("hex");
+}
+
+export function signSchoolGuestToken(visitorId, edition = getConfiguredAppEdition()) {
+  return `${visitorId}.${schoolGuestDigest("cookie", visitorId, edition)}`;
+}
+
+export function verifySchoolGuestToken(raw, edition = getConfiguredAppEdition()) {
   const match = typeof raw === "string" ? raw.trim().match(/^([\da-f-]{36})\.([\da-f]{64})$/) : null;
   if (!match) return null;
   try {
-    const expected = schoolGuestDigest("cookie", match[1]);
+    const expected = schoolGuestDigest("cookie", match[1], edition);
     if (!timingSafeEqual(Buffer.from(match[2]), Buffer.from(expected))) return null;
     return match[1];
   } catch {
@@ -89,12 +100,13 @@ export function verifySchoolGuestToken(raw) {
   }
 }
 
-export function parseSchoolGuestVisitorId(req) {
-  const fromCookie = verifySchoolGuestToken(parseRequestCookies(req)[SCHOOL_GUEST_COOKIE]);
+export function parseSchoolGuestVisitorId(req, edition = getConfiguredAppEdition()) {
+  const normalized = normalizeAppEdition(edition);
+  const fromCookie = verifySchoolGuestToken(parseRequestCookies(req)[getGuestCookieName(normalized)], normalized);
   if (fromCookie) return fromCookie;
   const rawHeader = req?.headers?.[SCHOOL_GUEST_HEADER];
   const headerValue = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
-  return verifySchoolGuestToken(headerValue);
+  return verifySchoolGuestToken(headerValue, normalized);
 }
 
 /**
@@ -124,11 +136,12 @@ export function resolveClientIp(req, fallback = "local") {
 }
 
 async function migrateSchoolGuestSessionsIfPresent(req, userId) {
-  if (getConfiguredAppEdition() !== "school" || !userId || String(userId).startsWith("trial-")) return;
-  const visitor = parseSchoolGuestVisitorId(req);
+  const edition = getConfiguredAppEdition();
+  if (!isGuestEnabledAppEdition(edition) || !userId || String(userId).startsWith("trial-")) return;
+  const visitor = parseSchoolGuestVisitorId(req, edition);
   if (!visitor) return;
   try {
-    await migrateUserChatSessions(`trial-${visitor}`, userId, "school");
+    await migrateUserChatSessions(guestUserIdForVisitor(visitor, edition), userId, edition);
   } catch (error) {
     console.warn("[auth/guest-migrate]", error instanceof Error ? error.message : error);
   }

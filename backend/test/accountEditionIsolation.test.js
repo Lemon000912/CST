@@ -62,7 +62,8 @@ test("three editions have independent accounts, credentials, identities and admi
     const pointUsers = await listAdminPointUsers();
     assert.equal(pointUsers.total, 2);
     assert.equal(pointUsers.summary.walletCount, 2);
-    assert.equal((await listAdminPointLedger()).length, 2);
+    assert.equal(pointUsers.summary.totalBalanceUnits, edition === "school" ? 2 * db.INITIAL_POINT_GRANT_UNITS : 0);
+    assert.equal((await listAdminPointLedger()).length, edition === "school" ? 2 : 0);
     const summary = await listAdminPointUsers({ search: "same_user" });
     assert.equal(summary.total, 1);
     for (const other of editions) {

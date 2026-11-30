@@ -440,7 +440,7 @@ export default function LoginScreen({
             <p className="rounded-lg bg-[#07c160]/10 px-3 py-2 text-[11px] text-[var(--t-text-muted)]">
               {isSchool
                 ? "手机号已验证且尚未注册，请设置登录密码；创建后将自动绑定微信并发放一次注册积分。"
-                : "手机号已验证且尚未注册，请设置公司名称和密码；创建后将自动绑定微信并发放一次注册积分。"}
+                : "手机号已验证且尚未注册，请设置公司名称和密码；创建后将自动绑定微信。"}
             </p>
           ) : null}
           {mode !== "login" && !(mode === "wechat" && wechatNeedsAccountDetails) && (

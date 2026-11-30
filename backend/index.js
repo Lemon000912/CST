@@ -7,7 +7,7 @@ import { validateHeaderValue as httpValidateHeaderValue } from "node:http";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import QRCode from "qrcode";
-import { getConfiguredAppEdition, isBusinessAppEdition, isEnterpriseAppEdition } from "./appEdition.js";
+import { getConfiguredAppEdition, isBusinessAppEdition, isEnterpriseAppEdition, isGuestEnabledAppEdition } from "./appEdition.js";
 import { applyFetchConnectTimeout } from "./netTuning.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -632,8 +632,9 @@ app.get("/api/v1/auth/me", async (req, res) => {
   await handleMe(req, res);
 });
 
-const chatAccess = options => APP_EDITION === "school" ? schoolChatAccess(requireAuthenticatedUser, options) : requireAuthenticatedUser;
-if (APP_EDITION === "school") {
+const guestEnabledEdition = isGuestEnabledAppEdition(APP_EDITION);
+const chatAccess = options => guestEnabledEdition ? schoolChatAccess(requireAuthenticatedUser, options) : requireAuthenticatedUser;
+if (guestEnabledEdition) {
   app.use("/api/v1/guest", schoolGuestRouter());
   app.use("/api/v1/extract", chatAccess({ needsQuota: true }));
   app.use(["/api/v1/artifacts", "/api/v1/data-table"], chatAccess({ needsAnswer: true }));
@@ -1050,7 +1051,7 @@ app.post("/api/v1/user/info", async (req, res) => {
 app.post("/api/v1/chart/from-papers", chatAccess(), async (req, res, next) => {
   try {
     const billingFreeEdition = isEnterpriseAppEdition(APP_EDITION);
-    if (billingFreeEdition) await ensureEnterpriseAnnualQuota(req.auth.userId);
+    if (billingFreeEdition && !req.auth.guest) await ensureEnterpriseAnnualQuota(req.auth.userId);
     const idempotencyKey = requireIdempotencyKey(req);
     const parentOperationId = String(req.body?.parentOperationId ?? "").trim();
     if (!parentOperationId) {
@@ -1580,7 +1581,7 @@ app.post("/api/v1/pdfs/fulfill", chatAccess(), async (req, res) => {
   let activeOperation = null;
   try {
     const billingFreeEdition = isEnterpriseAppEdition(APP_EDITION);
-    if (billingFreeEdition) await ensureEnterpriseAnnualQuota(req.auth.userId);
+    if (billingFreeEdition && !req.auth.guest) await ensureEnterpriseAnnualQuota(req.auth.userId);
     const idempotencyKey = requireIdempotencyKey(req);
     const parentOperationId = String(req.body?.parentOperationId ?? "").trim();
     if (!parentOperationId) {
@@ -1841,7 +1842,7 @@ app.post("/api/v1/search/stream", chatAccess({ search: true }), async (req, res)
   };
   const endBillingBegin = requestTrace.start("request.billing_begin");
   try {
-    if (billingFreeEdition) await ensureEnterpriseAnnualQuota(req.auth.userId);
+    if (billingFreeEdition && !req.auth.guest) await ensureEnterpriseAnnualQuota(req.auth.userId);
     const idempotencyKey = requireIdempotencyKey(req);
     const requestHash = stableRequestHash({
       edition: APP_EDITION,
@@ -3914,7 +3915,7 @@ await initDatabase().catch((e) => {
   console.error("[db] fatal init", e);
   process.exit(1);
 });
-if (APP_EDITION === "school") await initSchoolGuest();
+if (isGuestEnabledAppEdition(APP_EDITION)) await initSchoolGuest();
 
 if (!isEnterpriseAppEdition(APP_EDITION)) {
   logWechatPayStartupStatus();
