@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { exportSessionsToFile, filterSessionMessagesByIdSet, type ExportFormat } from "./exportChat";
+import { copyTextWithFallback, type ExportDeliveryResult } from "./fileDownload";
 import { LOADING_EXPORT } from "./loadingCopy";
 import type { ChatSession } from "./types";
+
+type WechatHandoff = Extract<ExportDeliveryResult, { mode: "wechat_handoff" }>;
 
 const FORMATS: { id: ExportFormat; label: string; hint: string }[] = [
   { id: "markdown", label: "Markdown", hint: ".md" },
@@ -32,6 +35,8 @@ export function ExportChatModal({
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [format, setFormat] = useState<ExportFormat>("markdown");
   const [busy, setBusy] = useState(false);
+  const [wechatHandoff, setWechatHandoff] = useState<WechatHandoff | null>(null);
+  const [copiedKind, setCopiedKind] = useState<"link" | "text" | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -40,6 +45,8 @@ export function ExportChatModal({
     for (const s of sessions) next[s.id] = defaultId != null && s.id === defaultId;
     setSelected(next);
     setFormat("markdown");
+    setWechatHandoff(null);
+    setCopiedKind(null);
   }, [open, sessions, activeId]);
 
   const chosenCount = sessions.filter((s) => selected[s.id]).length;
@@ -96,13 +103,29 @@ export function ExportChatModal({
       }
     }
     setBusy(true);
+    setWechatHandoff(null);
+    setCopiedKind(null);
     try {
-      await exportSessionsToFile(payload, format);
+      const result = await exportSessionsToFile(payload, format);
+      if (result?.mode === "wechat_handoff") {
+        setWechatHandoff(result);
+        return;
+      }
       onClose();
     } catch (e) {
       window.alert(e instanceof Error ? e.message : "导出失败");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleCopy = async (kind: "link" | "text", content: string) => {
+    const ok = await copyTextWithFallback(content);
+    if (ok) {
+      setCopiedKind(kind);
+      window.setTimeout(() => setCopiedKind((prev) => (prev === kind ? null : prev)), 2500);
+    } else {
+      window.alert("复制失败，请长按手动复制");
     }
   };
 
@@ -217,7 +240,11 @@ export function ExportChatModal({
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setFormat(f.id)}
+                onClick={() => {
+                  setFormat(f.id);
+                  setWechatHandoff(null);
+                  setCopiedKind(null);
+                }}
                 className={`rounded-lg border px-2 py-2 text-center text-[11px] font-medium transition ${
                   format === f.id
                     ? "border-[color:var(--t-accent-ring)] bg-[var(--t-llm-row-hover-bg)] text-[var(--t-text)]"
@@ -229,6 +256,44 @@ export function ExportChatModal({
               </button>
             ))}
           </div>
+
+          {wechatHandoff ? (
+            <div className="mt-3 rounded-lg border border-[color:var(--t-accent-ring)] bg-[var(--t-field)] p-3 text-[11px] leading-relaxed text-[var(--t-text)]">
+              <div className="font-semibold text-[var(--t-text-card-title)]">
+                导出文件已就绪：{wechatHandoff.filename}
+              </div>
+              <p className="mt-1 text-[10px] text-[var(--t-text-muted)]">
+                微信内置浏览器不支持直接保存本地文件。请点击下方「下载文件」，再按提示选择「在浏览器打开」即可下载（约{" "}
+                {Math.max(1, Math.round(wechatHandoff.expiresInSeconds / 60))} 分钟内有效，无需重新登录）。
+              </p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <a
+                  href={wechatHandoff.downloadUrl}
+                  download={wechatHandoff.filename}
+                  rel="noopener"
+                  className="qp-btn-accent inline-flex items-center rounded-lg px-3 py-1.5 text-[12px] font-medium shadow-sm"
+                >
+                  下载文件
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy("link", wechatHandoff.downloadUrl)}
+                  className="rounded-lg border border-[color:var(--t-br10)] px-2.5 py-1.5 text-[11px] text-[var(--t-text-muted)] hover:text-[var(--t-text)]"
+                >
+                  {copiedKind === "link" ? "已复制链接" : "复制下载链接"}
+                </button>
+                {wechatHandoff.textContent ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy("text", wechatHandoff.textContent!)}
+                    className="rounded-lg border border-[color:var(--t-br10)] px-2.5 py-1.5 text-[11px] text-[var(--t-text-muted)] hover:text-[var(--t-text)]"
+                  >
+                    {copiedKind === "text" ? "已复制文本" : "直接复制文本"}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="flex shrink-0 flex-wrap gap-2 border-t border-[color:var(--t-br06)] p-4">

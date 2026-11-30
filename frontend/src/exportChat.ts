@@ -7,11 +7,15 @@ import {
   Paragraph,
   TextRun,
 } from "docx";
-import { saveAs } from "file-saver";
 import { LOADING_PDF } from "./loadingCopy";
 import type { jsPDF } from "jspdf";
 import type { ChatSession, Paper } from "./types";
 import { APP_EXPORT_DOC_TITLE, APP_NAME_FULL } from "./branding";
+import {
+  isMobileBrowser,
+  saveBlobForCurrentBrowser,
+  type ExportDeliveryResult,
+} from "./fileDownload";
 
 export type ExportFormat = "markdown" | "docx" | "pdf" | "json";
 
@@ -64,15 +68,6 @@ export function filterSessionMessagesByIdSet(s: ChatSession, ids: ReadonlySet<st
 
 function exportStamp(): string {
   return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-}
-
-function downloadBlob(filename: string, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 function escapeHtml(s: string): string {
@@ -418,20 +413,29 @@ function appendCanvasToPdfPaged(pdf: jsPDF, canvas: HTMLCanvasElement, marginMm:
   }
 }
 
-export async function exportSessionsToFile(sessions: ChatSession[], format: ExportFormat): Promise<void> {
-  if (!sessions.length) return;
+export async function exportSessionsToFile(
+  sessions: ChatSession[],
+  format: ExportFormat,
+): Promise<ExportDeliveryResult | null> {
+  if (!sessions.length) return null;
   const stamp = exportStamp();
   const base = `paper-query-${stamp}`;
 
   if (format === "markdown") {
     const md = sessionsToMarkdown(sessions);
-    downloadBlob(`${base}.md`, new Blob([md], { type: "text/markdown;charset=utf-8" }));
-    return;
+    return saveBlobForCurrentBrowser(
+      `${base}.md`,
+      new Blob([md], { type: "text/markdown;charset=utf-8" }),
+      { textContent: md },
+    );
   }
   if (format === "json") {
     const json = JSON.stringify(sessions, null, 2);
-    downloadBlob(`${base}.json`, new Blob([json], { type: "application/json;charset=utf-8" }));
-    return;
+    return saveBlobForCurrentBrowser(
+      `${base}.json`,
+      new Blob([json], { type: "application/json;charset=utf-8" }),
+      { textContent: json },
+    );
   }
   if (format === "docx") {
     const flat: Paragraph[] = [];
@@ -459,8 +463,7 @@ export async function exportSessionsToFile(sessions: ChatSession[], format: Expo
       sections: [{ children: flat }],
     });
     const blob = await Packer.toBlob(doc);
-    saveAs(blob, `${base}.docx`);
-    return;
+    return saveBlobForCurrentBrowser(`${base}.docx`, blob);
   }
   if (format === "pdf") {
     const html = sessionsToHtml(sessions);
@@ -468,6 +471,7 @@ export async function exportSessionsToFile(sessions: ChatSession[], format: Expo
       import("html2canvas"),
       import("jspdf"),
     ]);
+    const mobile = isMobileBrowser();
 
     const mask = document.createElement("div");
     mask.style.cssText = [
@@ -514,24 +518,38 @@ html,body{margin:0;padding:0;background:#fff;color:#111;font-family:system-ui,"S
       );
       idoc.close();
 
-      const bodyH = Math.min(20000, Math.max(400, idoc.body.scrollHeight + 40));
+      const maxCanvasHeight = mobile ? 12000 : 20000;
+      const bodyH = Math.min(maxCanvasHeight, Math.max(400, idoc.body.scrollHeight + 40));
       iframe.style.height = `${bodyH}px`;
 
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       await new Promise((r) => setTimeout(r, 120));
 
       const target = idoc.body;
-      const scale = Math.min(2, Math.max(1, iwin.devicePixelRatio || 1));
-      const canvas = await html2canvas(target, {
-        scale,
-        backgroundColor: "#ffffff",
-        useCORS: true,
-        allowTaint: true,
-        logging: false,
-        windowWidth: target.scrollWidth,
-        windowHeight: target.scrollHeight,
-        scrollX: 0,
-        scrollY: 0,
+      const scale = mobile ? 1 : Math.min(2, Math.max(1, iwin.devicePixelRatio || 1));
+      const renderTimeoutMs = mobile ? 35_000 : 60_000;
+      let timeoutId: number | undefined;
+      const canvas = await Promise.race([
+        html2canvas(target, {
+          scale,
+          backgroundColor: "#ffffff",
+          useCORS: true,
+          allowTaint: true,
+          logging: false,
+          windowWidth: target.scrollWidth,
+          windowHeight: Math.min(maxCanvasHeight, target.scrollHeight),
+          height: Math.min(maxCanvasHeight, target.scrollHeight),
+          scrollX: 0,
+          scrollY: 0,
+        }),
+        new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(
+            () => reject(new Error("手机端 PDF 渲染超时，请改用 Word 或 Markdown 导出")),
+            renderTimeoutMs,
+          );
+        }),
+      ]).finally(() => {
+        if (timeoutId != null) window.clearTimeout(timeoutId);
       });
 
       if (canvas.width < 2 || canvas.height < 2) {
@@ -540,11 +558,12 @@ html,body{margin:0;padding:0;background:#fff;color:#111;font-family:system-ui,"S
 
       const pdf = new jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
       appendCanvasToPdfPaged(pdf, canvas, 10);
-      pdf.save(`${base}.pdf`);
+      const pdfBlob = pdf.output("blob");
+      return saveBlobForCurrentBrowser(`${base}.pdf`, pdfBlob);
     } finally {
       mask.remove();
       iframe.remove();
     }
-    return;
   }
+  return null;
 }

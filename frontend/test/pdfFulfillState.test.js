@@ -65,6 +65,8 @@ function handler(overrides = {}) {
     fulfillPdf: async () => ({ blob: {}, filename: "paper.pdf" }),
     applyReceipt() {}, fetchPointBalance: async () => ({ billing: { balance: 9 } }),
     setPointBalance() {}, setBalanceError() {}, patchMessageMeta() {},
+    isAndroidWechatBrowser: () => false,
+    saveBlobForCurrentBrowser: async () => events.push(["saved"]),
     saveAs: () => events.push(["saved"]),
     formatPoints: String, window: { alert: message => events.push(["alert", message]) },
     ...overrides,

@@ -87,6 +87,7 @@ import { buildProcessArtifacts } from "./processArtifacts.js";
 import { buildPptxBuffer } from "./buildPptx.js";
 import { buildDocxBuffer } from "./buildDocx.js";
 import { buildPdfBuffer } from "./buildPdf.js";
+import { createTempExportRouter } from "./tempExportStore.js";
 import { extractBookTitles, isBookIntentQuery } from "./bookWebClues.js";
 import {
   shouldUseBookClueSynthesis,
@@ -1444,6 +1445,14 @@ app.post("/api/v1/artifacts/pdf", async (req, res) => {
     return res.status(500).json({ error: e?.message || "生成 PDF 失败" });
   }
 });
+
+app.use(
+  "/api/v1/exports/temp",
+  createTempExportRouter({
+    requireUploadAccess: chatAccess(),
+    rateLimit: (req) => rateLimitHit(clientIp(req), { max: 30, windowMs: 60_000, scope: "export:temp" }),
+  }),
+);
 
 app.get("/api/v1/db/info", (_req, res) => {
   res.json({

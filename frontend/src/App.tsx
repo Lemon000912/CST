@@ -63,7 +63,7 @@ import {
   requestFlowchartArtifact,
 } from "./api";
 import type { StreamSearchEvent, StudentVerification } from "./api";
-import { saveAs } from "file-saver";
+import { isAndroidWechatBrowser, saveBlobForCurrentBrowser } from "./fileDownload";
 import { ProcessArtifactToolbar } from "./ProcessFlowchartPanel";
 import { DataTableGeneratorPanel } from "./DataTableGeneratorPanel";
 import type { DataTablePresetId } from "./dataTablePresets";
@@ -3733,7 +3733,7 @@ export default function App({
           title: msg.meta?.effectiveQuery ?? undefined,
           query: msg.meta?.effectiveQuery ?? undefined,
         });
-        saveAs(blob, `${title || "report"}.pptx`);
+        await saveBlobForCurrentBrowser(`${title || "report"}.pptx`, blob, { autoNavigateWechat: true });
       } catch (e) {
         patchMessageMeta(msg.id, {
           artifactError: e instanceof Error ? e.message : "PPT 生成失败",
@@ -3764,7 +3764,7 @@ export default function App({
           query: msg.meta?.effectiveQuery ?? undefined,
         };
         const blob = format === "docx" ? await downloadDocxArtifact(opts) : await downloadPdfArtifact(opts);
-        saveAs(blob, `${title || "report"}.${format}`);
+        await saveBlobForCurrentBrowser(`${title || "report"}.${format}`, blob, { autoNavigateWechat: true });
       } catch (e) {
         patchMessageMeta(msg.id, {
           artifactError: e instanceof Error ? e.message : `${format.toUpperCase()} 生成失败`,
@@ -3825,8 +3825,8 @@ export default function App({
         });
       }
       const filename = result.filename || safePdfDownloadName(p);
-      if (mode === "save") {
-        saveAs(result.blob, filename);
+      if (mode === "save" || isAndroidWechatBrowser()) {
+        await saveBlobForCurrentBrowser(filename, result.blob, { autoNavigateWechat: true });
       } else {
         const objectUrl = URL.createObjectURL(result.blob);
         window.open(objectUrl, "_blank", "noopener,noreferrer");
