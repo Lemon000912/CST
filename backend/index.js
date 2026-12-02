@@ -1051,7 +1051,7 @@ app.post("/api/v1/user/info", async (req, res) => {
 app.post("/api/v1/chart/from-papers", chatAccess(), async (req, res, next) => {
   try {
     const billingFreeEdition = isEnterpriseAppEdition(APP_EDITION);
-    if (billingFreeEdition && !req.auth.guest) await ensureEnterpriseAnnualQuota(req.auth.userId);
+    if (billingFreeEdition) await ensureEnterpriseAnnualQuota(req.auth.userId);
     const idempotencyKey = requireIdempotencyKey(req);
     const parentOperationId = String(req.body?.parentOperationId ?? "").trim();
     if (!parentOperationId) {
@@ -1581,7 +1581,7 @@ app.post("/api/v1/pdfs/fulfill", chatAccess(), async (req, res) => {
   let activeOperation = null;
   try {
     const billingFreeEdition = isEnterpriseAppEdition(APP_EDITION);
-    if (billingFreeEdition && !req.auth.guest) await ensureEnterpriseAnnualQuota(req.auth.userId);
+    if (billingFreeEdition) await ensureEnterpriseAnnualQuota(req.auth.userId);
     const idempotencyKey = requireIdempotencyKey(req);
     const parentOperationId = String(req.body?.parentOperationId ?? "").trim();
     if (!parentOperationId) {
@@ -1842,7 +1842,7 @@ app.post("/api/v1/search/stream", chatAccess({ search: true }), async (req, res)
   };
   const endBillingBegin = requestTrace.start("request.billing_begin");
   try {
-    if (billingFreeEdition && !req.auth.guest) await ensureEnterpriseAnnualQuota(req.auth.userId);
+    if (billingFreeEdition) await ensureEnterpriseAnnualQuota(req.auth.userId);
     const idempotencyKey = requireIdempotencyKey(req);
     const requestHash = stableRequestHash({
       edition: APP_EDITION,

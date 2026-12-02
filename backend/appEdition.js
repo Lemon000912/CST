@@ -25,6 +25,5 @@ export function isBusinessAppEdition(edition) {
 }
 
 export function isGuestEnabledAppEdition(edition) {
-  const normalized = normalizeAppEdition(edition);
-  return normalized === "school" || normalized === "enterprise";
+  return normalizeAppEdition(edition) === "school";
 }

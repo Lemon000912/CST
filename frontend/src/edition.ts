@@ -12,7 +12,7 @@ export function getAppEdition(): AppEdition {
 }
 
 export function isGuestEnabledEdition(edition: AppEdition = APP_EDITION): boolean {
-  return edition === "school" || edition === "enterprise";
+  return edition === "school";
 }
 
 export function getEditionLogo(edition: AppEdition = APP_EDITION): string {

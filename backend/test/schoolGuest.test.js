@@ -277,111 +277,23 @@ test("school guest supports X-Guest-Token fallback when WebView drops cookies an
   assert.equal(resolvedHeaderOnly, headerVisitor);
 });
 
-test("enterprise guest has independent 5-question quota, isolated token/cookie, and enterprise registration grants 0 points", async (t) => {
+test("enterprise and finance registrations grant 0 points while school retains 850 signup points", async (t) => {
   await initDatabase();
   const prevEdition = process.env.APP_EDITION;
-  const prevLimit = process.env.ENTERPRISE_GUEST_LIMIT;
-  const prevDaily = process.env.ENTERPRISE_GUEST_DAILY_REQUESTS;
-  process.env.APP_EDITION = "enterprise";
-  delete process.env.ENTERPRISE_GUEST_LIMIT;
-  process.env.ENTERPRISE_GUEST_DAILY_REQUESTS = "20";
-  await initSchoolGuest("enterprise");
-
-  const rejectAccount = (_req, res) => res.status(401).json({ error: "未提供令牌", code: "authentication-required" });
-  const app = express().use(express.json()).use("/guest", schoolGuestRouter());
-  app.post("/search", schoolChatAccess(rejectAccount, { search: true }), async (req, res) => {
-    const userId = req.auth.userId;
-    const idempotencyKey = req.get("Idempotency-Key");
-    const { operation, replayed } = await beginBillableOperation({
-      userId,
-      operationType: "search",
-      idempotencyKey,
-      request: req.body,
-      allowZeroBalance: true,
-    });
-    if (!replayed) {
-      await completeBillableOperation({
-        operationId: operation.id,
-        leaseToken: operation.leaseToken,
-        userId,
-        costUnits: 0,
-        result: { synthesis: req.body.query },
-      });
-    }
-    res.json({ ok: true, userId });
-  });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
-  t.after(async () => {
+  t.after(() => {
     if (prevEdition === undefined) delete process.env.APP_EDITION;
     else process.env.APP_EDITION = prevEdition;
-    if (prevLimit === undefined) delete process.env.ENTERPRISE_GUEST_LIMIT;
-    else process.env.ENTERPRISE_GUEST_LIMIT = prevLimit;
-    if (prevDaily === undefined) delete process.env.ENTERPRISE_GUEST_DAILY_REQUESTS;
-    else process.env.ENTERPRISE_GUEST_DAILY_REQUESTS = prevDaily;
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
   });
-
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
-  const statusRes = await fetch(`${baseUrl}/guest/status`);
-  assert.equal(statusRes.status, 200);
-  const cookies = statusRes.headers.getSetCookie();
-  assert.equal(cookies.length, 1);
-  assert.match(cookies[0], /^cst_enterprise_trial=/);
-  const statusData = await statusRes.json();
-  assert.equal(statusData.remaining, 5);
-  assert.match(statusData.scope, /^trial-enterprise-/);
-  assert.match(statusData.guestToken, /^[\da-f-]{36}\.[\da-f]{64}$/);
-
-  // Cross-edition tokens must not validate on enterprise.
-  const schoolToken = signSchoolGuestToken(randomUUID(), "school");
-  assert.equal(parseSchoolGuestVisitorId({ headers: { "x-guest-token": schoolToken } }, "enterprise"), null);
-
-  // Enterprise guest can complete a question via X-Guest-Token and is persisted under edition='enterprise'.
-  const searchRes = await fetch(`${baseUrl}/search`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Idempotency-Key": randomUUID(),
-      "X-Guest-Token": statusData.guestToken,
-      "X-Forwarded-For": "enterprise-guest-ip",
-    },
-    body: JSON.stringify({ query: "enterprise trial query" }),
-  });
-  assert.equal(searchRes.status, 200);
-  const searchJson = await searchRes.json();
-  assert.equal(searchJson.userId, statusData.scope);
 
   const db = await getSqliteDb();
-  const guestRow = await db.get("SELECT id, edition FROM users WHERE id = ?", [statusData.scope]);
-  assert.equal(guestRow?.edition, "enterprise");
-
-  const statusAfter = await (await fetch(`${baseUrl}/guest/status`, {
-    headers: { "X-Guest-Token": statusData.guestToken },
-  })).json();
-  assert.equal(statusAfter.remaining, 4);
-
-  // Enterprise registration grants 0 points (no 850 signup grant) and preserves guest history migration.
-  const enterpriseUserId = `ent-${randomUUID()}`;
-  const created = await createUserRecord(enterpriseUserId, "ent_company", "unused-hash", null, "13700137000");
-  assert.equal(created.balanceUnits, 0);
-  const wallet = await db.get("SELECT balance_units FROM point_wallets WHERE user_id = ?", [enterpriseUserId]);
-  assert.equal(Number(wallet.balance_units), 0);
-  const grantLedger = await db.get("SELECT COUNT(*) AS count FROM point_ledger WHERE user_id = ?", [enterpriseUserId]);
-  assert.equal(Number(grantLedger.count), 0);
-
-  await saveUserChatSessions(
-    statusData.scope,
-    JSON.stringify([{ id: "ent-guest-sess", title: "企业游客试用", messages: [{ id: "m1", role: "user", content: "q" }], updatedAt: 2000 }]),
-    2000,
-    null,
-    "enterprise",
-  );
-  const migrated = await migrateUserChatSessions(statusData.scope, enterpriseUserId, "enterprise");
-  assert.equal(migrated.ok, true);
-  assert.equal(migrated.migratedCount, 1);
-  const migratedRow = await getUserChatSessions(enterpriseUserId, "enterprise");
-  assert.equal(JSON.parse(migratedRow.sessionsJson)[0].id, "ent-guest-sess");
+  for (const edition of ["enterprise", "finance"]) {
+    process.env.APP_EDITION = edition;
+    const userId = `${edition}-${randomUUID()}`;
+    const created = await createUserRecord(userId, `${edition}_user`, "unused-hash", null, "13700137000");
+    assert.equal(created.balanceUnits, 0);
+    const wallet = await db.get("SELECT balance_units FROM point_wallets WHERE user_id = ?", [userId]);
+    assert.equal(Number(wallet.balance_units), 0);
+    const grantLedger = await db.get("SELECT COUNT(*) AS count FROM point_ledger WHERE user_id = ?", [userId]);
+    assert.equal(Number(grantLedger.count), 0);
+  }
 });

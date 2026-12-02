@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import express from "express";
 import { getSqliteDb, pgPool, withDatabaseTransaction } from "./db.js";
-import { getConfiguredAppEdition, normalizeAppEdition } from "./appEdition.js";
 import {
   getGuestCookieName,
   guestUserIdForVisitor,
@@ -15,20 +14,7 @@ const PATH = "/api/v1";
 const HOUR = 3600000;
 const LEASE = 60 * 60000;
 
-function guestStoreConfig(edition = getConfiguredAppEdition()) {
-  const normalized = normalizeAppEdition(edition);
-  if (normalized === "enterprise") {
-    return {
-      edition: "enterprise",
-      cookieName: getGuestCookieName("enterprise"),
-      budgetTable: "enterprise_guest_budget",
-      questionsTable: "enterprise_guest_questions",
-      startedIndex: "enterprise_guest_started",
-      networkIndex: "enterprise_guest_network",
-      lockKey: 172903442,
-      envPrefix: "ENTERPRISE_GUEST",
-    };
-  }
+function guestStoreConfig() {
   return {
     edition: "school",
     cookieName: getGuestCookieName("school"),
@@ -61,8 +47,8 @@ function limit(name, fallback) {
 const allowance = cfg => limit(`${cfg.envPrefix}_LIMIT`, 5);
 const loginRequired = message => Object.assign(new Error(message), { status: 401, code: "guest-login-required" });
 
-export async function initSchoolGuest(edition = getConfiguredAppEdition()) {
-  const cfg = guestStoreConfig(edition);
+export async function initSchoolGuest() {
+  const cfg = guestStoreConfig();
   await withDatabaseTransaction(async tx => {
     await tx.run(`CREATE TABLE IF NOT EXISTS ${cfg.budgetTable}(day INTEGER PRIMARY KEY, attempts INTEGER NOT NULL)`);
     await tx.run(`CREATE TABLE IF NOT EXISTS ${cfg.questionsTable} (
