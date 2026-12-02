@@ -19,7 +19,7 @@ test("application edition is fixed from server configuration", () => {
   assert.equal(isEnterpriseAppEdition("school"), false);
   assert.equal(isGuestEnabledAppEdition("school"), true);
   assert.equal(isGuestEnabledAppEdition("enterprise"), false);
-  assert.equal(isGuestEnabledAppEdition("finance"), false);
+  assert.equal(isGuestEnabledAppEdition("finance"), true);
   assert.equal(normalizeAppEdition("finance"), "finance");
   assert.equal(normalizeAppEdition("数智通 金融"), "finance");
   assert.equal(normalizeAppEdition("数智通|金融"), "finance");

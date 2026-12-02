@@ -4343,7 +4343,7 @@ export default function App({
           currentId={activeKnowledgeBase?.id}
         />
       ) : null}
-      {pointsEnabled || edition === "finance" ? (
+      {pointsEnabled || (edition === "finance" && !guestMode) ? (
         <>
           {SchoolRechargeModal ? (
             <Suspense fallback={null}>
@@ -4628,7 +4628,7 @@ export default function App({
           </div>
           <div className="flex shrink-0 flex-col gap-1">
             {onGuestLogin && <button type="button" className="qp-link-accent rounded-md border px-2 py-1 text-[10px]" onClick={() => redirectGuestToLogin(false)}>登录 / 注册</button>}
-            {pointsEnabled || edition === "finance" ? (
+            {pointsEnabled || (edition === "finance" && !guestMode) ? (
               <button
                 type="button"
                 onClick={openRechargeModal}
@@ -5221,9 +5221,13 @@ export default function App({
               </p>
             ) : null}
             <p className="mt-1 text-center text-[9px] leading-snug text-[var(--t-text-footer)]">
-              {guestMode ? (guest.remaining == null ? "游客试用" : `游客剩余 ${guest.remaining} 次提问`) : pointsEnabled
-                ? "回答文字 0.05 积分/字符 · 图表自动生成 0.1 积分/有效数据点 · PDF 1 积分/文件"
-                : "企业版 · 搜索、图表与 PDF 不使用积分"}
+              {guestMode
+                ? (guest.remaining == null ? "游客试用" : `游客剩余 ${guest.remaining} 次提问`)
+                : pointsEnabled
+                  ? "回答文字 0.05 积分/字符 · 图表自动生成 0.1 积分/有效数据点 · PDF 1 积分/文件"
+                  : edition === "finance"
+                    ? "数智通"
+                    : "企业版 · 搜索、图表与 PDF 不使用积分"}
               {willAttachConvoContext ? " · 后续提问将带入本对话上文" : ""}
               {billingDisabled ? ` · 积分已用完（当前余额 ${formatPoints(pointBalance?.balance)}），请充值后继续使用` : ""}
             </p>

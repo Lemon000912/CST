@@ -17,9 +17,9 @@ export const RECHARGE_PACKAGE = Object.freeze({
 
 export const FINANCE_SUBSCRIPTION_PLANS = Object.freeze([
   { id: "finance_month", name: "月度订阅", months: 1, amountYuan: 980 },
-  { id: "finance_quarter", name: "季度订阅", months: 3, amountYuan: 2680 },
-  { id: "finance_half_year", name: "半年订阅", months: 6, amountYuan: 4980 },
-  { id: "finance_year", name: "年度订阅", months: 12, amountYuan: 7980 },
+  { id: "finance_quarter", name: "季度订阅", months: 3, amountYuan: 2280 },
+  { id: "finance_half_year", name: "半年订阅", months: 6, amountYuan: 4280 },
+  { id: "finance_year", name: "年度订阅", months: 12, amountYuan: 7280 },
 ].map((plan) => Object.freeze({
   ...plan,
   regularAmountYuan: plan.months * 980,

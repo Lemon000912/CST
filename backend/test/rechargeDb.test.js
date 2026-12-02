@@ -161,7 +161,11 @@ test("finance subscription orders use current prices and payment extends access 
     );
     assert.ok(Math.abs(Number(subscription.expires_at) - expectedExpiry) < 5_000);
   }
-  assert.deepEqual(chargedAmounts, [98_000, 268_000, 498_000, 798_000]);
+  assert.deepEqual(chargedAmounts, [98_000, 228_000, 428_000, 728_000]);
+  assert.deepEqual(
+    FINANCE_SUBSCRIPTION_PLANS.map((plan) => plan.regularAmountYuan - plan.amountYuan),
+    [0, 660, 1600, 4480],
+  );
   const wallet = await (await getSqliteDb()).get("SELECT balance_units FROM point_wallets WHERE user_id = ?", [userId]);
   assert.equal(Number(wallet.balance_units), INITIAL_POINT_GRANT_UNITS);
 });

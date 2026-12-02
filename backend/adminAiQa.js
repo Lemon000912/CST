@@ -89,7 +89,7 @@ function buildWhere(db, filters) {
     `u.edition = ${bind(getConfiguredAppEdition())}`,
     "o.operation_type = 'search'",
     "o.status = 'completed'",
-    "(o.cost_units > 0 OR u.id LIKE 'trial-%')",
+    "(o.cost_units > 0 OR u.id LIKE 'trial-%' OR u.edition = 'finance')",
     "o.qa_version = 1",
   ];
 

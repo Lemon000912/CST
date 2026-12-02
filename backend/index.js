@@ -7,7 +7,7 @@ import { validateHeaderValue as httpValidateHeaderValue } from "node:http";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import QRCode from "qrcode";
-import { getConfiguredAppEdition, isBusinessAppEdition, isEnterpriseAppEdition, isGuestEnabledAppEdition } from "./appEdition.js";
+import { getConfiguredAppEdition, isBusinessAppEdition, isEnterpriseAppEdition, isFinanceAppEdition, isGuestEnabledAppEdition } from "./appEdition.js";
 import { applyFetchConnectTimeout } from "./netTuning.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1094,7 +1094,7 @@ app.post("/api/v1/chart/from-papers", chatAccess(), async (req, res, next) => {
             operationType: "chart",
             idempotencyKey,
             requestHash,
-            costUnits: req.auth.guest ? 0 : billingDetails.chartPointUnits,
+            costUnits: req.auth.guest || isFinanceAppEdition(APP_EDITION) ? 0 : billingDetails.chartPointUnits,
             billingDetails,
             result: body,
             receipt: { parentOperationId },
@@ -1632,6 +1632,7 @@ app.post("/api/v1/pdfs/fulfill", chatAccess(), async (req, res) => {
       sourceId: requestedSourceId || undefined,
     };
     const requestHash = stableRequestHash(requestDescriptor);
+    const financeNoPoints = isFinanceAppEdition(APP_EDITION);
     const begun = prefetchedArtifact
       ? null
       : await beginBillableOperation({
@@ -1639,7 +1640,7 @@ app.post("/api/v1/pdfs/fulfill", chatAccess(), async (req, res) => {
         operationType: "pdf",
         idempotencyKey,
         requestHash,
-        allowZeroBalance: Boolean(req.auth.guest),
+        allowZeroBalance: Boolean(req.auth.guest || financeNoPoints),
       });
     activeOperation = begun?.operation ?? null;
 
@@ -1690,7 +1691,7 @@ app.post("/api/v1/pdfs/fulfill", chatAccess(), async (req, res) => {
         operationType: "pdf",
         idempotencyKey,
         requestHash,
-        costUnits: req.auth.guest ? 0 : calculateCostUnits({ pdfCount: 1 }),
+        costUnits: req.auth.guest || financeNoPoints ? 0 : calculateCostUnits({ pdfCount: 1 }),
         billingDetails,
         result: metadata,
         receipt: { parentOperationId },
@@ -1721,7 +1722,7 @@ app.post("/api/v1/pdfs/fulfill", chatAccess(), async (req, res) => {
         operationId: activeOperation.id,
         userId: req.auth.userId,
         leaseToken: activeOperation.leaseToken,
-        costUnits: req.auth.guest ? 0 : calculateCostUnits({ pdfCount: 1 }),
+        costUnits: req.auth.guest || financeNoPoints ? 0 : calculateCostUnits({ pdfCount: 1 }),
         billingDetails,
         result: metadata,
         receipt: { parentOperationId },
@@ -1828,6 +1829,7 @@ app.post("/api/v1/search/stream", chatAccess({ search: true }), async (req, res)
   let begun;
   let startingBalanceUnits = 0;
   const billingFreeEdition = isEnterpriseAppEdition(APP_EDITION);
+  const financeNoPoints = isFinanceAppEdition(APP_EDITION);
   const requestTrace = createPerformanceTrace(req.headers["idempotency-key"]);
   const endPapersReady = requestTrace.start("milestone.papers_ready");
   const endFirstSynthesisToken = requestTrace.start("milestone.first_synthesis_token");
@@ -1858,10 +1860,10 @@ app.post("/api/v1/search/stream", chatAccess({ search: true }), async (req, res)
       operationType: "search",
       idempotencyKey,
       requestHash,
-      allowZeroBalance: billingFreeEdition || req.auth.guest,
+      allowZeroBalance: billingFreeEdition || financeNoPoints || req.auth.guest,
     });
     if (!begun.replayed) {
-      startingBalanceUnits = req.auth.guest ? Number.MAX_SAFE_INTEGER : begun.balance?.balanceUnits
+      startingBalanceUnits = req.auth.guest || financeNoPoints ? Number.MAX_SAFE_INTEGER : begun.balance?.balanceUnits
         ?? (await getPointBalance(req.auth.userId)).balanceUnits;
     }
     endBillingBegin({ ok: true, replayed: Boolean(begun.replayed) });
@@ -2376,7 +2378,7 @@ app.post("/api/v1/search/stream", chatAccess({ search: true }), async (req, res)
       ...searchBillingDetails(billingPayload),
       edition: APP_EDITION,
     };
-    const costUnits = req.auth.guest ? 0 : calculateCostUnits({
+    const costUnits = req.auth.guest || financeNoPoints ? 0 : calculateCostUnits({
       characterCount: billingDetails.characterCount,
       pdfCount: billingDetails.deepPaperCount,
     });
@@ -2460,6 +2462,7 @@ app.post("/api/v1/search", requireAuthenticatedUser, async (req, res, next) => {
   let activeOperation = null;
   try {
     const billingFreeEdition = isEnterpriseAppEdition(APP_EDITION);
+    const financeNoPoints = isFinanceAppEdition(APP_EDITION);
     if (billingFreeEdition) await ensureEnterpriseAnnualQuota(req.auth.userId);
     const idempotencyKey = requireIdempotencyKey(req);
     const requestHash = stableRequestHash({
@@ -2477,7 +2480,7 @@ app.post("/api/v1/search", requireAuthenticatedUser, async (req, res, next) => {
       operationType: "search",
       idempotencyKey,
       requestHash,
-      allowZeroBalance: billingFreeEdition,
+      allowZeroBalance: billingFreeEdition || financeNoPoints,
     });
     if (begun.replayed) {
       return res.json({
@@ -2488,7 +2491,9 @@ app.post("/api/v1/search", requireAuthenticatedUser, async (req, res, next) => {
       });
     }
     activeOperation = begun.operation;
-    const startingBalanceUnits = begun.balance?.balanceUnits ?? (await getPointBalance(req.auth.userId)).balanceUnits;
+    const startingBalanceUnits = financeNoPoints
+      ? Number.MAX_SAFE_INTEGER
+      : begun.balance?.balanceUnits ?? (await getPointBalance(req.auth.userId)).balanceUnits;
     res.locals.searchBillingOperation = activeOperation;
     const originalJson = res.json.bind(res);
     res.json = async (body) => {
@@ -2506,7 +2511,7 @@ app.post("/api/v1/search", requireAuthenticatedUser, async (req, res, next) => {
             ...searchBillingDetails(responseBody),
             edition: APP_EDITION,
           };
-          const costUnits = calculateCostUnits({
+          const costUnits = financeNoPoints ? 0 : calculateCostUnits({
             characterCount: billingDetails.characterCount,
             pdfCount: billingDetails.deepPaperCount,
           });
