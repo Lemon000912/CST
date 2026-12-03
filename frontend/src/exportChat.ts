@@ -1,16 +1,24 @@
 import {
   Document,
   ExternalHyperlink,
+  Header,
   HeadingLevel,
+  HorizontalPositionAlign,
+  HorizontalPositionRelativeFrom,
+  ImageRun,
   Packer,
   PageBreak,
   Paragraph,
   TextRun,
+  TextWrappingType,
+  VerticalPositionAlign,
+  VerticalPositionRelativeFrom,
 } from "docx";
 import { LOADING_PDF } from "./loadingCopy";
 import type { jsPDF } from "jspdf";
 import type { ChatSession, Paper } from "./types";
 import { APP_EXPORT_DOC_TITLE, APP_NAME_FULL } from "./branding";
+import { APP_EDITION } from "./edition";
 import {
   isMobileBrowser,
   saveBlobForCurrentBrowser,
@@ -18,6 +26,135 @@ import {
 } from "./fileDownload";
 
 export type ExportFormat = "markdown" | "docx" | "pdf" | "json";
+
+const SCHOOL_WATERMARK_ENABLED = APP_EDITION === "school";
+const WATERMARK_BRAND = "犀材探索";
+const WATERMARK_SITE = "https://syncsee.cstdata.net";
+const WATERMARK_LOGO_PATH = "/logo.png";
+const WATERMARK_LOGO_URL = `${WATERMARK_SITE}${WATERMARK_LOGO_PATH}`;
+
+const WATERMARK_OPACITY = 0.14;
+const WATERMARK_ANGLE_RAD = (-26 * Math.PI) / 180;
+const WATERMARK_A4_WIDTH_PX = 794;
+const WATERMARK_A4_HEIGHT_PX = 1123;
+const WATERMARK_RENDER_SCALE = 1.5;
+
+let cachedWatermarkLogoPromise: Promise<HTMLImageElement | null> | null = null;
+
+function loadWatermarkLogo(): Promise<HTMLImageElement | null> {
+  if (typeof Image === "undefined") return Promise.resolve(null);
+  if (!cachedWatermarkLogoPromise) {
+    cachedWatermarkLogoPromise = new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = WATERMARK_LOGO_PATH;
+    });
+  }
+  return cachedWatermarkLogoPromise;
+}
+
+/** 生成 A4 全页透明斜铺水印画布（方案一默认样式：14% 透明度、-26° 错位平铺、彩色犀牛 + 犀材探索） */
+async function createA4WatermarkCanvas(): Promise<HTMLCanvasElement | null> {
+  if (typeof document === "undefined") return null;
+  const width = Math.round(WATERMARK_A4_WIDTH_PX * WATERMARK_RENDER_SCALE);
+  const height = Math.round(WATERMARK_A4_HEIGHT_PX * WATERMARK_RENDER_SCALE);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const logoImg = await loadWatermarkLogo();
+  const u = width / 680;
+  const iconSize = 26 * u;
+  const fontSize = Math.round(16 * u);
+  const gap = 6 * u;
+  const stepX = 215 * u;
+  const stepY = 105 * u;
+
+  ctx.save();
+  ctx.globalAlpha = WATERMARK_OPACITY;
+  ctx.translate(width / 2, height / 2);
+  ctx.rotate(WATERMARK_ANGLE_RAD);
+  ctx.font = `700 ${fontSize}px "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif`;
+  ctx.fillStyle = "#1e3a5f";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+
+  const textWidth = ctx.measureText(WATERMARK_BRAND).width;
+  const totalW = (logoImg ? iconSize + gap : 0) + textWidth;
+  const diag = Math.hypot(width, height);
+
+  let row = 0;
+  for (let y = -diag; y <= diag; y += stepY) {
+    const offset = (row % 2) * (stepX / 2);
+    for (let x = -diag; x <= diag; x += stepX) {
+      const startX = x + offset - totalW / 2;
+      if (logoImg) {
+        ctx.drawImage(logoImg, startX, y - iconSize / 2, iconSize, iconSize);
+      }
+      ctx.fillText(WATERMARK_BRAND, startX + (logoImg ? iconSize + gap : 0), y + u);
+    }
+    row++;
+  }
+  ctx.restore();
+  return canvas;
+}
+
+async function canvasToPngUint8Array(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (blob) {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  const dataUrl = canvas.toDataURL("image/png");
+  const base64 = dataUrl.split(",")[1] || "";
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function createSchoolDocxWatermarkHeader(): Promise<Header | undefined> {
+  if (!SCHOOL_WATERMARK_ENABLED) return undefined;
+  const wmCanvas = await createA4WatermarkCanvas();
+  if (!wmCanvas) return undefined;
+  const pngBytes = await canvasToPngUint8Array(wmCanvas);
+  return new Header({
+    children: [
+      new Paragraph({
+        spacing: { before: 0, after: 0 },
+        children: [
+          new ImageRun({
+            type: "png",
+            data: pngBytes,
+            transformation: {
+              width: WATERMARK_A4_WIDTH_PX,
+              height: WATERMARK_A4_HEIGHT_PX,
+            },
+            floating: {
+              horizontalPosition: {
+                relative: HorizontalPositionRelativeFrom.PAGE,
+                align: HorizontalPositionAlign.CENTER,
+              },
+              verticalPosition: {
+                relative: VerticalPositionRelativeFrom.PAGE,
+                align: VerticalPositionAlign.CENTER,
+              },
+              behindDocument: true,
+              allowOverlap: true,
+              lockAnchor: true,
+              wrap: {
+                type: TextWrappingType.NONE,
+              },
+            },
+          }),
+        ],
+      }),
+    ],
+  });
+}
 
 /** 解析 1-based 闭区间 [start1, end1]，非法时返回 null */
 export function parseMessageRange1Based(
@@ -87,12 +224,21 @@ function mdLine(s: string): string {
  */
 export function sessionsToMarkdown(sessions: ChatSession[]): string {
   const parts: string[] = [];
+  if (SCHOOL_WATERMARK_ENABLED) {
+    parts.push(
+      `<p align="center" style="opacity:0.72;"><img src="${WATERMARK_LOGO_URL}" alt="${WATERMARK_BRAND}" width="28" height="28" style="vertical-align:middle;" /> <strong>${WATERMARK_BRAND}</strong> · 导出水印（${WATERMARK_SITE}）</p>`,
+    );
+    parts.push("");
+  }
   parts.push(`# ${APP_NAME_FULL} · 聊天记录导出`);
   parts.push("");
   parts.push(`## 导出信息`);
   parts.push("");
   parts.push(`- **导出时间**：${new Date().toLocaleString("zh-CN")}`);
   parts.push(`- **会话数量**：${sessions.length}`);
+  if (SCHOOL_WATERMARK_ENABLED) {
+    parts.push(`- **来源水印**：${WATERMARK_BRAND}（${WATERMARK_SITE}）`);
+  }
   parts.push(`- **说明**：若会话标题含「导出第」「已选」等，表示为部分消息导出。`);
   parts.push("");
   parts.push("---");
@@ -201,7 +347,33 @@ export function sessionsToMarkdown(sessions: ChatSession[]): string {
     parts.push("---");
     parts.push("");
   }
+  if (SCHOOL_WATERMARK_ENABLED) {
+    parts.push(
+      `<p align="center" style="opacity:0.62;font-size:12px;"><img src="${WATERMARK_LOGO_URL}" alt="${WATERMARK_BRAND}" width="20" height="20" style="vertical-align:middle;" /> <strong>${WATERMARK_BRAND}</strong> · 本文档由${WATERMARK_BRAND}导出（${WATERMARK_SITE}）</p>`,
+    );
+    parts.push("");
+  }
   return parts.join("\n");
+}
+
+export function sessionsToJson(sessions: ChatSession[]): string {
+  if (!SCHOOL_WATERMARK_ENABLED) {
+    return JSON.stringify(sessions, null, 2);
+  }
+  return JSON.stringify(
+    {
+      watermark: {
+        brand: WATERMARK_BRAND,
+        text: `${WATERMARK_BRAND} · 导出水印`,
+        logo: WATERMARK_LOGO_URL,
+        site: WATERMARK_SITE,
+        exportedAt: new Date().toISOString(),
+      },
+      sessions,
+    },
+    null,
+    2,
+  );
 }
 
 function sessionsToHtml(sessions: ChatSession[]): string {
@@ -381,7 +553,12 @@ function sessionToDocxChildren(s: ChatSession): Paragraph[] {
 }
 
 /** 将整幅 canvas 按 A4 内容区宽度等比缩放后纵向切片写入多页 PDF */
-function appendCanvasToPdfPaged(pdf: jsPDF, canvas: HTMLCanvasElement, marginMm: number): void {
+function appendCanvasToPdfPaged(
+  pdf: jsPDF,
+  canvas: HTMLCanvasElement,
+  marginMm: number,
+  watermarkDataUrl?: string | null,
+): void {
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
   const contentW = pageW - 2 * marginMm;
@@ -407,6 +584,9 @@ function appendCanvasToPdfPaged(pdf: jsPDF, canvas: HTMLCanvasElement, marginMm:
     const dataUrl = slice.toDataURL("image/jpeg", 0.88);
     const sliceH_mm = (sliceH * contentW) / canvas.width;
     pdf.addImage(dataUrl, "JPEG", marginMm, marginMm, contentW, sliceH_mm);
+    if (watermarkDataUrl) {
+      pdf.addImage(watermarkDataUrl, "PNG", 0, 0, pageW, pageH, "school-watermark", "FAST");
+    }
     yPx += sliceH;
     pageNum++;
     if (pageNum > 500) break;
@@ -430,7 +610,7 @@ export async function exportSessionsToFile(
     );
   }
   if (format === "json") {
-    const json = JSON.stringify(sessions, null, 2);
+    const json = sessionsToJson(sessions);
     return saveBlobForCurrentBrowser(
       `${base}.json`,
       new Blob([json], { type: "application/json;charset=utf-8" }),
@@ -459,8 +639,22 @@ export async function exportSessionsToFile(
       if (i > 0) flat.push(new Paragraph({ children: [new PageBreak()] }));
       flat.push(...sessionToDocxChildren(sessions[i]));
     }
+    const watermarkHeader = await createSchoolDocxWatermarkHeader();
     const doc = new Document({
-      sections: [{ children: flat }],
+      sections: [
+        {
+          properties: {
+            page: {
+              size: {
+                width: "210mm",
+                height: "297mm",
+              },
+            },
+          },
+          headers: watermarkHeader ? { default: watermarkHeader } : undefined,
+          children: flat,
+        },
+      ],
     });
     const blob = await Packer.toBlob(doc);
     return saveBlobForCurrentBrowser(`${base}.docx`, blob);
@@ -557,7 +751,9 @@ html,body{margin:0;padding:0;background:#fff;color:#111;font-family:system-ui,"S
       }
 
       const pdf = new jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
-      appendCanvasToPdfPaged(pdf, canvas, 10);
+      const wmCanvas = SCHOOL_WATERMARK_ENABLED ? await createA4WatermarkCanvas() : null;
+      const watermarkDataUrl = wmCanvas ? wmCanvas.toDataURL("image/png") : null;
+      appendCanvasToPdfPaged(pdf, canvas, 10, watermarkDataUrl);
       const pdfBlob = pdf.output("blob");
       return saveBlobForCurrentBrowser(`${base}.pdf`, pdfBlob);
     } finally {
