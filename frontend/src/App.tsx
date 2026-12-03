@@ -4449,7 +4449,7 @@ export default function App({
           onMouseDown={(event) => { if (event.target === event.currentTarget) { setSelectedFinancePlugin(null); setPluginDialogNotice(""); } }}
         >
           <section className="relative flex max-h-[min(92dvh,850px)] w-full max-w-2xl flex-col overflow-y-auto rounded-2xl border border-[color:var(--t-br08)] bg-[var(--t-surface)] p-5 shadow-2xl sm:p-7">
-            <button type="button" onClick={() => { setSelectedFinancePlugin(null); setPluginDialogNotice(""); }} className="absolute right-4 top-4 rounded-md p-1 text-xl leading-none text-[var(--t-text-muted)] hover:bg-[var(--t-muted)]" aria-label="关闭插件详情">×</button>
+            <button type="button" onClick={() => { setSelectedFinancePlugin(null); setPluginDialogNotice(""); }} className="absolute right-4 top-4 rounded-md p-1 text-xl leading-none text-[var(--t-text-muted)] hover:bg-[var(--t-muted)]" aria-label="关闭连接器详情">×</button>
             <div className="flex items-center gap-4 pr-10">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-red-600 text-3xl font-bold text-white" aria-hidden>{selectedPlugin.mark}</div>
               <div className="min-w-0 flex-1">
@@ -4480,14 +4480,14 @@ export default function App({
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-600 text-2xl font-bold text-white" aria-hidden>{selectedPlugin.mark}</div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[var(--t-text)]">{selectedPlugin.name}<span className="text-xs font-normal text-amber-600">未授权</span></div>
-                <p className="mt-1 truncate text-xs text-[var(--t-text-muted)]">连接器授权后可在对话中调用该插件的数据服务。</p>
+                <p className="mt-1 truncate text-xs text-[var(--t-text-muted)]">连接器授权后可在对话中调用该连接器的数据服务。</p>
               </div>
-              <button type="button" onClick={() => setPluginDialogNotice("授权连接器尚未接入，请先完成该插件的服务配置。")} className="shrink-0 rounded-lg border border-[color:var(--t-br08)] bg-[var(--t-surface)] px-3 py-1.5 text-sm text-[var(--t-text)] transition hover:border-[var(--t-accent-ring)]">授权</button>
+              <button type="button" onClick={() => setPluginDialogNotice("授权连接器尚未接入，请先完成该连接器的服务配置。")} className="shrink-0 rounded-lg border border-[color:var(--t-br08)] bg-[var(--t-surface)] px-3 py-1.5 text-sm text-[var(--t-text)] transition hover:border-[var(--t-accent-ring)]">授权</button>
             </div>
             {pluginDialogNotice ? <p className="mt-2 text-xs text-amber-600" role="status">{pluginDialogNotice}</p> : null}
 
             <div className="mt-7 flex items-center justify-end gap-3 border-t border-[color:var(--t-br06)] pt-4">
-              <button type="button" onClick={() => setPluginDialogNotice("更多插件设置暂未开放。")} className="rounded-lg border border-[color:var(--t-br08)] px-3 py-2 text-sm text-[var(--t-text-muted)] hover:bg-[var(--t-muted)]" aria-label="更多插件操作">···</button>
+              <button type="button" onClick={() => setPluginDialogNotice("更多连接器设置暂未开放。")} className="rounded-lg border border-[color:var(--t-br08)] px-3 py-2 text-sm text-[var(--t-text-muted)] hover:bg-[var(--t-muted)]" aria-label="更多连接器操作">···</button>
               <button type="button" onClick={() => { setInput(`@${selectedPlugin.name} `); setSelectedFinancePlugin(null); setPluginDialogNotice(""); }} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700">在对话中试用</button>
             </div>
           </section>
@@ -4675,7 +4675,7 @@ export default function App({
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[14px] font-medium transition ${resourcePageOpen ? "bg-[var(--t-muted)] text-[var(--t-text)]" : "text-[var(--t-text-muted)] hover:bg-[var(--t-muted)] hover:text-[var(--t-text)]"}`}
             >
               <span aria-hidden className="text-sm">◇</span>
-              插件 · 技能
+              连接器 · 技能
             </button>
           ) : null}
           <button
@@ -4814,7 +4814,7 @@ export default function App({
           </button>
           {edition !== "school" && resourcePageOpen ? (
             <nav className="flex h-full shrink-0 items-center gap-1" aria-label="资源导航">
-              {([ ["plugins", "插件"], ["skills", "技能"] ] as const).map(([tab, label]) => (
+              {([ ["plugins", "连接器"], ["skills", "技能"] ] as const).map(([tab, label]) => (
                 <button key={tab} type="button" onClick={() => { setResourceTab(tab); setResourceCategory("金融"); }} className={`h-full border-b-2 px-2 text-[13px] transition ${resourceTab === tab ? "border-[var(--t-text)] text-[var(--t-text)]" : "border-transparent text-[var(--t-text-muted)] hover:text-[var(--t-text)]"}`}>{label}</button>
               ))}
             </nav>
@@ -4858,7 +4858,7 @@ export default function App({
         </header>
 
         {edition !== "school" && resourcePageOpen ? (
-          <nav className="flex h-10 shrink-0 items-center gap-1 border-b border-[color:var(--t-br06)] px-3" aria-label={`${resourceTab === "plugins" ? "插件" : "技能"}分类`}>
+          <nav className="flex h-10 shrink-0 items-center gap-1 border-b border-[color:var(--t-br06)] px-3" aria-label={`${resourceTab === "plugins" ? "连接器" : "技能"}分类`}>
             {resourceCategories.map((category) => (
               <button key={category} type="button" onClick={() => setResourceCategory(category)} className={`rounded-md px-3 py-1.5 text-[12px] transition ${resourceCategory === category ? "bg-[var(--t-muted)] font-semibold text-[var(--t-text)]" : "text-[var(--t-text-muted)] hover:bg-[var(--t-muted)] hover:text-[var(--t-text)]"}`}>{category}</button>
             ))}
@@ -4867,7 +4867,7 @@ export default function App({
 
         <div className="relative z-10 min-h-0 flex-1 overflow-y-auto">
           {resourcePageOpen ? (
-            <section className="flex min-h-full w-full flex-col px-3 py-3 sm:px-5" aria-label={`${resourceTab === "plugins" ? "插件" : "技能"}资源目录`}>
+            <section className="flex min-h-full w-full flex-col px-3 py-3 sm:px-5" aria-label={`${resourceTab === "plugins" ? "连接器" : "技能"}资源目录`}>
               {resourceTab === "plugins" ? (
                 <div className="grid grid-cols-1 gap-x-3 gap-y-3 pt-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                   {visiblePluginItems.map((item) => (
