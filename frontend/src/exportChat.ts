@@ -29,9 +29,7 @@ export type ExportFormat = "markdown" | "docx" | "pdf" | "json";
 
 const SCHOOL_WATERMARK_ENABLED = APP_EDITION === "school";
 const WATERMARK_BRAND = "犀材探索";
-const WATERMARK_SITE = "https://syncsee.cstdata.net";
 const WATERMARK_LOGO_PATH = "/logo.png";
-const WATERMARK_LOGO_URL = `${WATERMARK_SITE}${WATERMARK_LOGO_PATH}`;
 
 const WATERMARK_OPACITY = 0.14;
 const WATERMARK_ANGLE_RAD = (-26 * Math.PI) / 180;
@@ -224,21 +222,12 @@ function mdLine(s: string): string {
  */
 export function sessionsToMarkdown(sessions: ChatSession[]): string {
   const parts: string[] = [];
-  if (SCHOOL_WATERMARK_ENABLED) {
-    parts.push(
-      `<p align="center" style="opacity:0.72;"><img src="${WATERMARK_LOGO_URL}" alt="${WATERMARK_BRAND}" width="28" height="28" style="vertical-align:middle;" /> <strong>${WATERMARK_BRAND}</strong> · 导出水印（${WATERMARK_SITE}）</p>`,
-    );
-    parts.push("");
-  }
   parts.push(`# ${APP_NAME_FULL} · 聊天记录导出`);
   parts.push("");
   parts.push(`## 导出信息`);
   parts.push("");
   parts.push(`- **导出时间**：${new Date().toLocaleString("zh-CN")}`);
   parts.push(`- **会话数量**：${sessions.length}`);
-  if (SCHOOL_WATERMARK_ENABLED) {
-    parts.push(`- **来源水印**：${WATERMARK_BRAND}（${WATERMARK_SITE}）`);
-  }
   parts.push(`- **说明**：若会话标题含「导出第」「已选」等，表示为部分消息导出。`);
   parts.push("");
   parts.push("---");
@@ -347,33 +336,7 @@ export function sessionsToMarkdown(sessions: ChatSession[]): string {
     parts.push("---");
     parts.push("");
   }
-  if (SCHOOL_WATERMARK_ENABLED) {
-    parts.push(
-      `<p align="center" style="opacity:0.62;font-size:12px;"><img src="${WATERMARK_LOGO_URL}" alt="${WATERMARK_BRAND}" width="20" height="20" style="vertical-align:middle;" /> <strong>${WATERMARK_BRAND}</strong> · 本文档由${WATERMARK_BRAND}导出（${WATERMARK_SITE}）</p>`,
-    );
-    parts.push("");
-  }
   return parts.join("\n");
-}
-
-export function sessionsToJson(sessions: ChatSession[]): string {
-  if (!SCHOOL_WATERMARK_ENABLED) {
-    return JSON.stringify(sessions, null, 2);
-  }
-  return JSON.stringify(
-    {
-      watermark: {
-        brand: WATERMARK_BRAND,
-        text: `${WATERMARK_BRAND} · 导出水印`,
-        logo: WATERMARK_LOGO_URL,
-        site: WATERMARK_SITE,
-        exportedAt: new Date().toISOString(),
-      },
-      sessions,
-    },
-    null,
-    2,
-  );
 }
 
 function sessionsToHtml(sessions: ChatSession[]): string {
@@ -610,7 +573,7 @@ export async function exportSessionsToFile(
     );
   }
   if (format === "json") {
-    const json = sessionsToJson(sessions);
+    const json = JSON.stringify(sessions, null, 2);
     return saveBlobForCurrentBrowser(
       `${base}.json`,
       new Blob([json], { type: "application/json;charset=utf-8" }),
@@ -646,8 +609,8 @@ export async function exportSessionsToFile(
           properties: {
             page: {
               size: {
-                width: "210mm",
-                height: "297mm",
+                width: 11906,
+                height: 16838,
               },
             },
           },
