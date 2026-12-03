@@ -1381,6 +1381,7 @@ app.post("/api/v1/artifacts/pptx", async (req, res) => {
       synthesisMarkdown,
       synthesisPlan: plan,
       flowchartSvgBase64: built.flowchart?.svgBase64 ?? null,
+      watermark: APP_EDITION === "school",
     });
     const safeName = title.replace(/[^\w\u4e00-\u9fa5.-]+/g, "_").slice(0, 60) || "report";
     res.setHeader(
@@ -1412,6 +1413,7 @@ app.post("/api/v1/artifacts/docx", async (req, res) => {
       title,
       synthesisMarkdown,
       synthesisPlan: plan,
+      watermark: APP_EDITION === "school",
     });
     const safeName = title.replace(/[^\w\u4e00-\u9fa5.-]+/g, "_").slice(0, 60) || "report";
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
@@ -1436,7 +1438,12 @@ app.post("/api/v1/artifacts/pdf", async (req, res) => {
     if (!synthesisMarkdown && !plan) {
       return res.status(400).json({ error: "请提供 synthesisMarkdown 或 synthesisPlan" });
     }
-    const buf = await buildPdfBuffer({ title, synthesisMarkdown, synthesisPlan: plan });
+    const buf = await buildPdfBuffer({
+      title,
+      synthesisMarkdown,
+      synthesisPlan: plan,
+      watermark: APP_EDITION === "school",
+    });
     const safeName = title.replace(/[^\w\u4e00-\u9fa5.-]+/g, "_").slice(0, 60) || "report";
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(safeName)}.pdf"`);

@@ -138,11 +138,24 @@ def main() -> int:
     if not (payload.get("sections") or recipes or steps or rows):
         story.append(para("暂无可用结构化内容，请先生成含配方或工序的综述后再导出。", styles["body_cn"]))
 
+    watermark_path = str(payload.get("watermarkImagePath") or "").strip()
+    has_watermark = bool(watermark_path) and Path(watermark_path).is_file()
+
     def draw_footer(canvas, _doc):
         canvas.saveState()
         canvas.setFont(FONT, 8)
         canvas.setFillColor(MUTED)
         canvas.drawCentredString(LETTER[0] / 2, 0.35 * inch, "由检索综述与结构化方案自动生成")
+        if has_watermark:
+            canvas.drawImage(
+                watermark_path,
+                0,
+                0,
+                width=LETTER[0],
+                height=LETTER[1],
+                mask="auto",
+                preserveAspectRatio=False,
+            )
         canvas.restoreState()
 
     doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)

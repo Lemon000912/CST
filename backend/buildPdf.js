@@ -7,6 +7,7 @@ import { collectProcessSteps, extractRecipeLines } from "./processArtifacts.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PY_SCRIPT = path.join(__dirname, "scripts", "render_artifact_pdf.py");
+const SCHOOL_WATERMARK_PORTRAIT_PATH = path.join(__dirname, "assets", "school-watermark-portrait.png");
 
 function cleanInline(value) {
   return String(value ?? "")
@@ -76,6 +77,7 @@ export async function buildPdfBuffer(opts) {
     recipes: extractRecipeLines(markdown),
     steps: collectProcessSteps(plan, markdown),
     rows: Array.isArray(plan?.extractedData) ? plan.extractedData : [],
+    watermarkImagePath: opts.watermark ? SCHOOL_WATERMARK_PORTRAIT_PATH : null,
   };
   await fs.writeFile(inputPath, JSON.stringify(payload), "utf8");
   let lastError = "未执行";

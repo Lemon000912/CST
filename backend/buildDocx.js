@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   AlignmentType,
   BorderStyle,
@@ -5,6 +8,9 @@ import {
   Footer,
   Header,
   HeadingLevel,
+  HorizontalPositionAlign,
+  HorizontalPositionRelativeFrom,
+  ImageRun,
   Packer,
   Paragraph,
   ShadingType,
@@ -12,9 +18,26 @@ import {
   TableCell,
   TableRow,
   TextRun,
+  TextWrappingType,
+  VerticalPositionAlign,
+  VerticalPositionRelativeFrom,
   WidthType,
 } from "docx";
 import { collectProcessSteps, extractRecipeLines } from "./processArtifacts.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCHOOL_WATERMARK_PORTRAIT_PATH = path.join(__dirname, "assets", "school-watermark-portrait.png");
+let cachedPortraitWatermarkBuffer;
+
+function getSchoolPortraitWatermarkBuffer() {
+  if (cachedPortraitWatermarkBuffer !== undefined) return cachedPortraitWatermarkBuffer;
+  try {
+    cachedPortraitWatermarkBuffer = fs.readFileSync(SCHOOL_WATERMARK_PORTRAIT_PATH);
+  } catch {
+    cachedPortraitWatermarkBuffer = null;
+  }
+  return cachedPortraitWatermarkBuffer;
+}
 
 const FONT = "Calibri";
 const CJK_FONT = "Microsoft YaHei";
@@ -187,6 +210,42 @@ export async function buildDocxBuffer(opts) {
     children.push(paragraph("暂无可用结构化内容，请先生成含配方或工序的综述后再导出。"));
   }
 
+  const headerChildren = [paragraph("犀材 · 方案汇报", { size: 18, color: "64748B", after: 0 })];
+  const watermarkPng = opts.watermark ? getSchoolPortraitWatermarkBuffer() : null;
+  if (watermarkPng) {
+    headerChildren.push(
+      new Paragraph({
+        spacing: { before: 0, after: 0 },
+        children: [
+          new ImageRun({
+            type: "png",
+            data: watermarkPng,
+            transformation: {
+              width: 816,
+              height: 1056,
+            },
+            floating: {
+              horizontalPosition: {
+                relative: HorizontalPositionRelativeFrom.PAGE,
+                align: HorizontalPositionAlign.CENTER,
+              },
+              verticalPosition: {
+                relative: VerticalPositionRelativeFrom.PAGE,
+                align: VerticalPositionAlign.CENTER,
+              },
+              behindDocument: true,
+              allowOverlap: true,
+              lockAnchor: true,
+              wrap: {
+                type: TextWrappingType.NONE,
+              },
+            },
+          }),
+        ],
+      }),
+    );
+  }
+
   const doc = new Document({
     creator: "犀材",
     title,
@@ -200,7 +259,7 @@ export async function buildDocxBuffer(opts) {
     },
     sections: [{
       properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 } } },
-      headers: { default: new Header({ children: [paragraph("犀材 · 方案汇报", { size: 18, color: "64748B", after: 0 })] }) },
+      headers: { default: new Header({ children: headerChildren }) },
       footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: "由检索综述与结构化方案自动生成", font: { name: FONT, eastAsia: CJK_FONT }, size: 16, color: "94A3B8" })] })] }) },
       children,
     }],

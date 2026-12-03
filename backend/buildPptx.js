@@ -1,8 +1,26 @@
 /**
  * 将综述 + 工序/配方结构化为 PPTX（pptxgenjs）。
  */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import PptxGenJS from "pptxgenjs";
 import { collectProcessSteps, extractRecipeLines } from "./processArtifacts.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCHOOL_WATERMARK_SLIDE_PATH = path.join(__dirname, "assets", "school-watermark-slide.png");
+let cachedSlideWatermarkData;
+
+function getSchoolSlideWatermarkData() {
+  if (cachedSlideWatermarkData !== undefined) return cachedSlideWatermarkData;
+  try {
+    const buf = fs.readFileSync(SCHOOL_WATERMARK_SLIDE_PATH);
+    cachedSlideWatermarkData = `data:image/png;base64,${buf.toString("base64")}`;
+  } catch {
+    cachedSlideWatermarkData = null;
+  }
+  return cachedSlideWatermarkData;
+}
 
 const FONT = "Microsoft YaHei";
 const SLIDE_W = 10;
@@ -114,23 +132,35 @@ function parseMarkdownSections(md, maxSections = 14) {
 
 /**
  * @param {PptxGenJS} pptx
+ * @param {string | null} [watermarkData]
  */
-function definePresentationMaster(pptx) {
+function definePresentationMaster(pptx, watermarkData = null) {
+  const objects = [];
+  if (watermarkData) {
+    objects.push({
+      image: {
+        data: watermarkData,
+        x: 0,
+        y: 0,
+        w: SLIDE_W,
+        h: SLIDE_H,
+      },
+    });
+  }
+  objects.push({
+    rect: {
+      x: 0,
+      y: 0,
+      w: SLIDE_W,
+      h: HEADER_H,
+      fill: { color: THEME.headerBg },
+    },
+  });
   pptx.defineSlideMaster({
     title: "QP_MASTER",
     background: { color: THEME.slideBg },
     slideNumber: { x: 9.15, y: 5.28, fontFace: FONT, fontSize: 9, color: THEME.muted },
-    objects: [
-      {
-        rect: {
-          x: 0,
-          y: 0,
-          w: SLIDE_W,
-          h: HEADER_H,
-          fill: { color: THEME.headerBg },
-        },
-      },
-    ],
+    objects,
   });
 }
 
@@ -170,8 +200,9 @@ function addContentSlideShell(pptx, slideTitle, subtitle) {
  * @param {import("pptxgenjs").default} pptx
  * @param {string} title
  * @param {string} subtitle
+ * @param {string | null} [watermarkData]
  */
-function addCoverSlide(pptx, title, subtitle) {
+function addCoverSlide(pptx, title, subtitle, watermarkData = null) {
   const slide = pptx.addSlide();
   slide.background = { color: THEME.headerBg };
   slide.addShape(pptx.ShapeType.rect, {
@@ -181,6 +212,15 @@ function addCoverSlide(pptx, title, subtitle) {
     h: 1.775,
     fill: { color: THEME.slideBg },
   });
+  if (watermarkData) {
+    slide.addImage({
+      data: watermarkData,
+      x: 0,
+      y: 0,
+      w: SLIDE_W,
+      h: SLIDE_H,
+    });
+  }
   slide.addText(title, {
     x: 0.75,
     y: 1.35,
@@ -431,7 +471,7 @@ function addDataTableSlides(pptx, rows) {
 }
 
 /**
- * @param {{ title?: string; synthesisMarkdown?: string; synthesisPlan?: Record<string, unknown> | null; flowchartSvgBase64?: string | null }} opts
+ * @param {{ title?: string; synthesisMarkdown?: string; synthesisPlan?: Record<string, unknown> | null; flowchartSvgBase64?: string | null; watermark?: boolean }} opts
  * @returns {Promise<Buffer>}
  */
 export async function buildPptxBuffer(opts) {
@@ -441,7 +481,8 @@ export async function buildPptxBuffer(opts) {
   const title = String(opts.title ?? "方案汇报").trim().slice(0, 120) || "方案汇报";
   pptx.title = title;
 
-  definePresentationMaster(pptx);
+  const watermarkData = opts.watermark ? getSchoolSlideWatermarkData() : null;
+  definePresentationMaster(pptx, watermarkData);
 
   const md = String(opts.synthesisMarkdown ?? "").trim();
   const plan = opts.synthesisPlan ?? null;
@@ -449,7 +490,7 @@ export async function buildPptxBuffer(opts) {
   const recipes = extractRecipeLines(md);
   const sections = parseMarkdownSections(md);
 
-  addCoverSlide(pptx, title, "由检索综述与结构化方案自动生成");
+  addCoverSlide(pptx, title, "由检索综述与结构化方案自动生成", watermarkData);
 
   if (sections.length) {
     sections.forEach((sec, idx) => {
