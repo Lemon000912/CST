@@ -26,17 +26,31 @@ import {
 import { collectProcessSteps, extractRecipeLines } from "./processArtifacts.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SCHOOL_WATERMARK_PORTRAIT_PATH = path.join(__dirname, "assets", "school-watermark-portrait.png");
-let cachedPortraitWatermarkBuffer;
+const WATERMARK_EDITIONS = new Set(["school", "enterprise", "finance"]);
+const cachedPortraitWatermarkBuffers = new Map();
 
-function getSchoolPortraitWatermarkBuffer() {
-  if (cachedPortraitWatermarkBuffer !== undefined) return cachedPortraitWatermarkBuffer;
-  try {
-    cachedPortraitWatermarkBuffer = fs.readFileSync(SCHOOL_WATERMARK_PORTRAIT_PATH);
-  } catch {
-    cachedPortraitWatermarkBuffer = null;
+function normalizeWatermarkEdition(watermark) {
+  if (watermark === true) return "school";
+  if (typeof watermark === "string") {
+    const ed = watermark.trim().toLowerCase();
+    if (WATERMARK_EDITIONS.has(ed)) return ed;
   }
-  return cachedPortraitWatermarkBuffer;
+  return null;
+}
+
+function getEditionPortraitWatermarkBuffer(watermark) {
+  const edition = normalizeWatermarkEdition(watermark);
+  if (!edition) return null;
+  if (cachedPortraitWatermarkBuffers.has(edition)) return cachedPortraitWatermarkBuffers.get(edition);
+  let buf = null;
+  try {
+    const filePath = path.join(__dirname, "assets", `${edition}-watermark-portrait.png`);
+    buf = fs.readFileSync(filePath);
+  } catch {
+    buf = null;
+  }
+  cachedPortraitWatermarkBuffers.set(edition, buf);
+  return buf;
 }
 
 const FONT = "Calibri";
@@ -210,8 +224,10 @@ export async function buildDocxBuffer(opts) {
     children.push(paragraph("暂无可用结构化内容，请先生成含配方或工序的综述后再导出。"));
   }
 
-  const headerChildren = [paragraph("犀材 · 方案汇报", { size: 18, color: "64748B", after: 0 })];
-  const watermarkPng = opts.watermark ? getSchoolPortraitWatermarkBuffer() : null;
+  const edition = normalizeWatermarkEdition(opts.watermark);
+  const brandLabel = edition === "finance" ? "数智通" : "犀材探索";
+  const headerChildren = [paragraph(`${brandLabel} · 方案汇报`, { size: 18, color: "64748B", after: 0 })];
+  const watermarkPng = getEditionPortraitWatermarkBuffer(opts.watermark);
   if (watermarkPng) {
     headerChildren.push(
       new Paragraph({
@@ -247,7 +263,7 @@ export async function buildDocxBuffer(opts) {
   }
 
   const doc = new Document({
-    creator: "犀材",
+    creator: brandLabel,
     title,
     styles: {
       default: {

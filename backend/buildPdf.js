@@ -7,7 +7,16 @@ import { collectProcessSteps, extractRecipeLines } from "./processArtifacts.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PY_SCRIPT = path.join(__dirname, "scripts", "render_artifact_pdf.py");
-const SCHOOL_WATERMARK_PORTRAIT_PATH = path.join(__dirname, "assets", "school-watermark-portrait.png");
+const WATERMARK_EDITIONS = new Set(["school", "enterprise", "finance"]);
+
+function resolveWatermarkEdition(watermark) {
+  if (watermark === true) return "school";
+  if (typeof watermark === "string") {
+    const ed = watermark.trim().toLowerCase();
+    if (WATERMARK_EDITIONS.has(ed)) return ed;
+  }
+  return null;
+}
 
 function cleanInline(value) {
   return String(value ?? "")
@@ -71,13 +80,15 @@ export async function buildPdfBuffer(opts) {
   const outputPath = path.join(os.tmpdir(), `qp-artifact-${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`);
   const markdown = String(opts.synthesisMarkdown ?? "").trim();
   const plan = opts.synthesisPlan && typeof opts.synthesisPlan === "object" ? opts.synthesisPlan : null;
+  const edition = resolveWatermarkEdition(opts.watermark);
   const payload = {
     title: String(opts.title ?? "方案汇报").trim().slice(0, 120) || "方案汇报",
+    author: edition === "finance" ? "数智通" : "犀材探索",
     sections: parseMarkdownSections(markdown),
     recipes: extractRecipeLines(markdown),
     steps: collectProcessSteps(plan, markdown),
     rows: Array.isArray(plan?.extractedData) ? plan.extractedData : [],
-    watermarkImagePath: opts.watermark ? SCHOOL_WATERMARK_PORTRAIT_PATH : null,
+    watermarkImagePath: edition ? path.join(__dirname, "assets", `${edition}-watermark-portrait.png`) : null,
   };
   await fs.writeFile(inputPath, JSON.stringify(payload), "utf8");
   let lastError = "未执行";

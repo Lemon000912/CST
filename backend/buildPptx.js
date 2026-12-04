@@ -8,18 +8,32 @@ import PptxGenJS from "pptxgenjs";
 import { collectProcessSteps, extractRecipeLines } from "./processArtifacts.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SCHOOL_WATERMARK_SLIDE_PATH = path.join(__dirname, "assets", "school-watermark-slide.png");
-let cachedSlideWatermarkData;
+const WATERMARK_EDITIONS = new Set(["school", "enterprise", "finance"]);
+const cachedSlideWatermarkData = new Map();
 
-function getSchoolSlideWatermarkData() {
-  if (cachedSlideWatermarkData !== undefined) return cachedSlideWatermarkData;
-  try {
-    const buf = fs.readFileSync(SCHOOL_WATERMARK_SLIDE_PATH);
-    cachedSlideWatermarkData = `data:image/png;base64,${buf.toString("base64")}`;
-  } catch {
-    cachedSlideWatermarkData = null;
+function normalizeWatermarkEdition(watermark) {
+  if (watermark === true) return "school";
+  if (typeof watermark === "string") {
+    const ed = watermark.trim().toLowerCase();
+    if (WATERMARK_EDITIONS.has(ed)) return ed;
   }
-  return cachedSlideWatermarkData;
+  return null;
+}
+
+function getEditionSlideWatermarkData(watermark) {
+  const edition = normalizeWatermarkEdition(watermark);
+  if (!edition) return null;
+  if (cachedSlideWatermarkData.has(edition)) return cachedSlideWatermarkData.get(edition);
+  let data = null;
+  try {
+    const filePath = path.join(__dirname, "assets", `${edition}-watermark-slide.png`);
+    const buf = fs.readFileSync(filePath);
+    data = `data:image/png;base64,${buf.toString("base64")}`;
+  } catch {
+    data = null;
+  }
+  cachedSlideWatermarkData.set(edition, data);
+  return data;
 }
 
 const FONT = "Microsoft YaHei";
@@ -471,17 +485,18 @@ function addDataTableSlides(pptx, rows) {
 }
 
 /**
- * @param {{ title?: string; synthesisMarkdown?: string; synthesisPlan?: Record<string, unknown> | null; flowchartSvgBase64?: string | null; watermark?: boolean }} opts
+ * @param {{ title?: string; synthesisMarkdown?: string; synthesisPlan?: Record<string, unknown> | null; flowchartSvgBase64?: string | null; watermark?: boolean | "school" | "enterprise" | "finance" }} opts
  * @returns {Promise<Buffer>}
  */
 export async function buildPptxBuffer(opts) {
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_16x9";
-  pptx.author = "犀材";
+  const edition = normalizeWatermarkEdition(opts.watermark);
+  pptx.author = edition === "finance" ? "数智通" : "犀材探索";
   const title = String(opts.title ?? "方案汇报").trim().slice(0, 120) || "方案汇报";
   pptx.title = title;
 
-  const watermarkData = opts.watermark ? getSchoolSlideWatermarkData() : null;
+  const watermarkData = getEditionSlideWatermarkData(opts.watermark);
   definePresentationMaster(pptx, watermarkData);
 
   const md = String(opts.synthesisMarkdown ?? "").trim();

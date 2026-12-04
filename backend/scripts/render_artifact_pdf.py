@@ -107,7 +107,7 @@ def main() -> int:
     styles.add(ParagraphStyle(name="table_cell", parent=styles["BodyText"], fontName=FONT, fontSize=8.3, leading=11, textColor=TEXT))
     styles.add(ParagraphStyle(name="caption_cn", parent=styles["BodyText"], fontName=FONT, fontSize=8.5, leading=12, textColor=MUTED, alignment=TA_CENTER, spaceAfter=8))
 
-    doc = SimpleDocTemplate(str(output), pagesize=LETTER, rightMargin=0.72 * inch, leftMargin=0.72 * inch, topMargin=0.72 * inch, bottomMargin=0.68 * inch, title=str(payload.get("title") or "方案汇报"), author="犀材")
+    doc = SimpleDocTemplate(str(output), pagesize=LETTER, rightMargin=0.72 * inch, leftMargin=0.72 * inch, topMargin=0.72 * inch, bottomMargin=0.68 * inch, title=str(payload.get("title") or "方案汇报"), author=str(payload.get("author") or "犀材探索"))
     story = [Spacer(1, 1.25 * inch), para(payload.get("title") or "方案汇报", styles["title_cn"]), para("由检索综述与结构化方案自动生成", styles["subtitle_cn"]), Spacer(1, 0.15 * inch)]
 
     for section in payload.get("sections") or []:

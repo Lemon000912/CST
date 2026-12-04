@@ -1381,7 +1381,7 @@ app.post("/api/v1/artifacts/pptx", async (req, res) => {
       synthesisMarkdown,
       synthesisPlan: plan,
       flowchartSvgBase64: built.flowchart?.svgBase64 ?? null,
-      watermark: APP_EDITION === "school",
+      watermark: APP_EDITION,
     });
     const safeName = title.replace(/[^\w\u4e00-\u9fa5.-]+/g, "_").slice(0, 60) || "report";
     res.setHeader(
@@ -1413,7 +1413,7 @@ app.post("/api/v1/artifacts/docx", async (req, res) => {
       title,
       synthesisMarkdown,
       synthesisPlan: plan,
-      watermark: APP_EDITION === "school",
+      watermark: APP_EDITION,
     });
     const safeName = title.replace(/[^\w\u4e00-\u9fa5.-]+/g, "_").slice(0, 60) || "report";
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
@@ -1442,7 +1442,7 @@ app.post("/api/v1/artifacts/pdf", async (req, res) => {
       title,
       synthesisMarkdown,
       synthesisPlan: plan,
-      watermark: APP_EDITION === "school",
+      watermark: APP_EDITION,
     });
     const safeName = title.replace(/[^\w\u4e00-\u9fa5.-]+/g, "_").slice(0, 60) || "report";
     res.setHeader("Content-Type", "application/pdf");

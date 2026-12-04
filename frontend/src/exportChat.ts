@@ -18,7 +18,7 @@ import { LOADING_PDF } from "./loadingCopy";
 import type { jsPDF } from "jspdf";
 import type { ChatSession, Paper } from "./types";
 import { APP_EXPORT_DOC_TITLE, APP_NAME_FULL } from "./branding";
-import { APP_EDITION } from "./edition";
+import { APP_EDITION, type AppEdition } from "./edition";
 import {
   isMobileBrowser,
   saveBlobForCurrentBrowser,
@@ -27,10 +27,31 @@ import {
 
 export type ExportFormat = "markdown" | "docx" | "pdf" | "json";
 
-const SCHOOL_WATERMARK_ENABLED = APP_EDITION === "school";
-const WATERMARK_BRAND = "犀材探索";
-const WATERMARK_SITE_URL = "https://syncsee.cstdata.net/";
-const WATERMARK_LOGO_PATH = "/logo.png";
+const EDITION_WATERMARK_CONFIG: Record<
+  AppEdition,
+  { brand: string; siteUrl: string; logoPath: string; stripLightBg: boolean }
+> = {
+  school: {
+    brand: "犀材探索",
+    siteUrl: "https://syncsee.cstdata.net/",
+    logoPath: "/logo.png",
+    stripLightBg: false,
+  },
+  enterprise: {
+    brand: "犀材探索",
+    siteUrl: "https://syncsee.net/",
+    logoPath: "/CST.png",
+    stripLightBg: true,
+  },
+  finance: {
+    brand: "数智通",
+    siteUrl: "https://fin.szt.ltd/",
+    logoPath: "/finance-logo.png",
+    stripLightBg: true,
+  },
+};
+
+const CURRENT_WATERMARK = EDITION_WATERMARK_CONFIG[APP_EDITION];
 
 const WATERMARK_OPACITY = 0.14;
 const WATERMARK_ANGLE_RAD = (-26 * Math.PI) / 180;
@@ -38,23 +59,107 @@ const WATERMARK_A4_WIDTH_PX = 794;
 const WATERMARK_A4_HEIGHT_PX = 1123;
 const WATERMARK_RENDER_SCALE = 1.5;
 
-let cachedWatermarkLogoPromise: Promise<HTMLImageElement | null> | null = null;
+type WatermarkLogoSource = HTMLImageElement | HTMLCanvasElement;
+let cachedWatermarkLogoPromise: Promise<WatermarkLogoSource | null> | null = null;
 
-function loadWatermarkLogo(): Promise<HTMLImageElement | null> {
+function stripExteriorLightBackground(img: HTMLImageElement): WatermarkLogoSource {
+  if (typeof document === "undefined") return img;
+  const maxDim = 256;
+  const scale = Math.min(1, maxDim / Math.max(1, img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const ctx = off.getContext("2d");
+  if (!ctx) return img;
+  ctx.drawImage(img, 0, 0, w, h);
+  let imgData: ImageData;
+  try {
+    imgData = ctx.getImageData(0, 0, w, h);
+  } catch {
+    return img;
+  }
+  const d = imgData.data;
+  const isLight = (idx: number): boolean => {
+    const a = d[idx + 3];
+    if (a < 20) return true;
+    return d[idx] >= 222 && d[idx + 1] >= 215 && d[idx + 2] >= 200;
+  };
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0;
+  let tail = 0;
+  const push = (x: number, y: number) => {
+    const p = y * w + x;
+    if (visited[p]) return;
+    if (!isLight(p * 4)) return;
+    visited[p] = 1;
+    queue[tail++] = p;
+  };
+  for (let x = 0; x < w; x++) {
+    push(x, 0);
+    push(x, h - 1);
+  }
+  for (let y = 0; y < h; y++) {
+    push(0, y);
+    push(w - 1, y);
+  }
+  while (head < tail) {
+    const p = queue[head++];
+    d[p * 4 + 3] = 0;
+    const x = p % w;
+    const y = (p - x) / w;
+    if (x > 0) push(x - 1, y);
+    if (x + 1 < w) push(x + 1, y);
+    if (y > 0) push(x, y - 1);
+    if (y + 1 < h) push(x, y + 1);
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 10) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX) return off;
+  const cw = maxX - minX + 1;
+  const ch = maxY - minY + 1;
+  const cropped = document.createElement("canvas");
+  cropped.width = cw;
+  cropped.height = ch;
+  const cctx = cropped.getContext("2d");
+  if (!cctx) return off;
+  cctx.drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+  return cropped;
+}
+
+function loadWatermarkLogo(): Promise<WatermarkLogoSource | null> {
   if (typeof Image === "undefined") return Promise.resolve(null);
   if (!cachedWatermarkLogoPromise) {
     cachedWatermarkLogoPromise = new Promise((resolve) => {
       const img = new Image();
       img.crossOrigin = "anonymous";
-      img.onload = () => resolve(img);
+      img.onload = () => {
+        resolve(CURRENT_WATERMARK.stripLightBg ? stripExteriorLightBackground(img) : img);
+      };
       img.onerror = () => resolve(null);
-      img.src = WATERMARK_LOGO_PATH;
+      img.src = CURRENT_WATERMARK.logoPath;
     });
   }
   return cachedWatermarkLogoPromise;
 }
 
-/** 生成 A4 全页透明斜铺水印画布（方案一默认样式：14% 透明度、-26° 错位平铺、彩色犀牛 + 犀材探索） */
+/** 生成 A4 全页透明斜铺水印画布（方案一默认样式：14% 透明度、-26° 错位平铺、各版本彩色 Logo + 品牌名） */
 async function createA4WatermarkCanvas(): Promise<HTMLCanvasElement | null> {
   if (typeof document === "undefined") return null;
   const width = Math.round(WATERMARK_A4_WIDTH_PX * WATERMARK_RENDER_SCALE);
@@ -65,9 +170,25 @@ async function createA4WatermarkCanvas(): Promise<HTMLCanvasElement | null> {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  const logoImg = await loadWatermarkLogo();
+  const logoSource = await loadWatermarkLogo();
   const u = width / 680;
-  const iconSize = 26 * u;
+  const iconBox = 26 * u;
+  let iconW = iconBox;
+  let iconH = iconBox;
+  if (logoSource) {
+    const srcW = logoSource instanceof HTMLImageElement ? logoSource.naturalWidth : logoSource.width;
+    const srcH = logoSource instanceof HTMLImageElement ? logoSource.naturalHeight : logoSource.height;
+    if (srcW > 0 && srcH > 0) {
+      const aspect = srcW / srcH;
+      if (aspect >= 1) {
+        iconW = iconBox;
+        iconH = iconBox / aspect;
+      } else {
+        iconH = iconBox;
+        iconW = iconBox * aspect;
+      }
+    }
+  }
   const fontSize = Math.round(16 * u);
   const gap = 6 * u;
   const stepX = 215 * u;
@@ -82,8 +203,8 @@ async function createA4WatermarkCanvas(): Promise<HTMLCanvasElement | null> {
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
 
-  const textWidth = ctx.measureText(WATERMARK_BRAND).width;
-  const totalW = (logoImg ? iconSize + gap : 0) + textWidth;
+  const textWidth = ctx.measureText(CURRENT_WATERMARK.brand).width;
+  const totalW = (logoSource ? iconW + gap : 0) + textWidth;
   const diag = Math.hypot(width, height);
 
   let row = 0;
@@ -91,10 +212,10 @@ async function createA4WatermarkCanvas(): Promise<HTMLCanvasElement | null> {
     const offset = (row % 2) * (stepX / 2);
     for (let x = -diag; x <= diag; x += stepX) {
       const startX = x + offset - totalW / 2;
-      if (logoImg) {
-        ctx.drawImage(logoImg, startX, y - iconSize / 2, iconSize, iconSize);
+      if (logoSource) {
+        ctx.drawImage(logoSource, startX, y - iconH / 2, iconW, iconH);
       }
-      ctx.fillText(WATERMARK_BRAND, startX + (logoImg ? iconSize + gap : 0), y + u);
+      ctx.fillText(CURRENT_WATERMARK.brand, startX + (logoSource ? iconW + gap : 0), y + u);
     }
     row++;
   }
@@ -115,8 +236,7 @@ async function canvasToPngUint8Array(canvas: HTMLCanvasElement): Promise<Uint8Ar
   return bytes;
 }
 
-async function createSchoolDocxWatermarkHeader(): Promise<Header | undefined> {
-  if (!SCHOOL_WATERMARK_ENABLED) return undefined;
+async function createEditionDocxWatermarkHeader(): Promise<Header | undefined> {
   const wmCanvas = await createA4WatermarkCanvas();
   if (!wmCanvas) return undefined;
   const pngBytes = await canvasToPngUint8Array(wmCanvas);
@@ -345,9 +465,7 @@ function sessionsToHtml(sessions: ChatSession[]): string {
   blocks.push(
     `<div style="font-family:system-ui,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;font-size:17px;line-height:1.7;color:#111;">`,
   );
-  const pdfTitleSuffix = SCHOOL_WATERMARK_ENABLED
-    ? ` <span style="font-size:16px;font-weight:400;color:#2563eb;margin-left:8px;">${WATERMARK_SITE_URL}</span>`
-    : "";
+  const pdfTitleSuffix = ` <span style="font-size:16px;font-weight:400;color:#2563eb;margin-left:8px;">${CURRENT_WATERMARK.siteUrl}</span>`;
   blocks.push(`<h1 style="font-size:28px;margin:0 0 12px;">${APP_EXPORT_DOC_TITLE}${pdfTitleSuffix}</h1>`);
   blocks.push(
     `<p style="font-size:15px;color:#555;margin:0 0 18px;">导出 ${escapeHtml(new Date().toLocaleString("zh-CN"))} · 共 ${sessions.length} 个会话</p>`,
@@ -552,7 +670,7 @@ function appendCanvasToPdfPaged(
     const sliceH_mm = (sliceH * contentW) / canvas.width;
     pdf.addImage(dataUrl, "JPEG", marginMm, marginMm, contentW, sliceH_mm);
     if (watermarkDataUrl) {
-      pdf.addImage(watermarkDataUrl, "PNG", 0, 0, pageW, pageH, "school-watermark", "FAST");
+      pdf.addImage(watermarkDataUrl, "PNG", 0, 0, pageW, pageH, "edition-watermark", "FAST");
     }
     yPx += sliceH;
     pageNum++;
@@ -587,28 +705,23 @@ export async function exportSessionsToFile(
   if (format === "docx") {
     const flat: Paragraph[] = [];
     flat.push(
-      SCHOOL_WATERMARK_ENABLED
-        ? new Paragraph({
-            heading: HeadingLevel.TITLE,
+      new Paragraph({
+        heading: HeadingLevel.TITLE,
+        children: [
+          new TextRun(APP_EXPORT_DOC_TITLE),
+          new TextRun({ text: "  " }),
+          new ExternalHyperlink({
+            link: CURRENT_WATERMARK.siteUrl,
             children: [
-              new TextRun(APP_EXPORT_DOC_TITLE),
-              new TextRun({ text: "  " }),
-              new ExternalHyperlink({
-                link: WATERMARK_SITE_URL,
-                children: [
-                  new TextRun({
-                    text: WATERMARK_SITE_URL,
-                    style: "Hyperlink",
-                    size: 24,
-                  }),
-                ],
+              new TextRun({
+                text: CURRENT_WATERMARK.siteUrl,
+                style: "Hyperlink",
+                size: 24,
               }),
             ],
-          })
-        : new Paragraph({
-            text: APP_EXPORT_DOC_TITLE,
-            heading: HeadingLevel.TITLE,
           }),
+        ],
+      }),
     );
     flat.push(
       new Paragraph({
@@ -624,7 +737,7 @@ export async function exportSessionsToFile(
       if (i > 0) flat.push(new Paragraph({ children: [new PageBreak()] }));
       flat.push(...sessionToDocxChildren(sessions[i]));
     }
-    const watermarkHeader = await createSchoolDocxWatermarkHeader();
+    const watermarkHeader = await createEditionDocxWatermarkHeader();
     const doc = new Document({
       sections: [
         {
@@ -736,7 +849,7 @@ html,body{margin:0;padding:0;background:#fff;color:#111;font-family:system-ui,"S
       }
 
       const pdf = new jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
-      const wmCanvas = SCHOOL_WATERMARK_ENABLED ? await createA4WatermarkCanvas() : null;
+      const wmCanvas = await createA4WatermarkCanvas();
       const watermarkDataUrl = wmCanvas ? wmCanvas.toDataURL("image/png") : null;
       appendCanvasToPdfPaged(pdf, canvas, 10, watermarkDataUrl);
       const pdfBlob = pdf.output("blob");
