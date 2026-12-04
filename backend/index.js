@@ -742,6 +742,8 @@ app.post("/api/v1/billing/recharge/orders", requireAuthenticatedUser, async (req
     const order = await createRechargeOrder({
       userId: req.auth.userId,
       provider: req.body?.provider,
+      planId: req.body?.planId,
+      edition: APP_EDITION,
       idempotencyKey: requireIdempotencyKey(req),
     });
     const qrCodeDataUrl = order.codeUrl
@@ -766,6 +768,7 @@ if (!isEnterpriseAppEdition(APP_EDITION)) {
   app.use("/api/pay/wechat", createWechatPayRouter({
     requireAuthenticatedUser,
     rateLimit: rechargeLimiter,
+    createOrder: (input) => createRechargeOrder({ ...input, edition: APP_EDITION }),
   }));
 }
 

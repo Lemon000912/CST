@@ -69,11 +69,17 @@ export default function SchoolRechargeModal({
     setCreatingOrder(false);
     setCatalog(cached);
     setCatalogLoading(!cached);
+    if (cached) {
+      setSelectedPlanId(cached.plans?.[0]?.id ?? cached.packages?.[0]?.id ?? cached.package.id);
+    }
     void loadRechargeCatalog(Boolean(cached))
       .then((next) => {
         if (cancelled) return;
         setCatalog(next);
-        setSelectedPlanId(next.plans?.[0]?.id ?? next.package.id);
+        setSelectedPlanId((current) => {
+          const valid = next.plans?.some((p) => p.id === current) || next.packages?.some((p) => p.id === current);
+          return valid ? current : (next.plans?.[0]?.id ?? next.packages?.[0]?.id ?? next.package.id);
+        });
         // 支付宝入口暂时下线；恢复时移除 id 过滤，并补回下方的支付宝占位项。
         const firstEnabled = next.providers.find((item) => item.id === "wechat" && item.enabled);
         if (firstEnabled) setProvider(firstEnabled.id);
@@ -164,7 +170,11 @@ export default function SchoolRechargeModal({
   const enabledProviders = visibleProviders.filter((item) => item.enabled);
   const providerLabel = activeCatalog?.providers.find((item) => item.id === order?.provider)?.label ?? "支付应用";
 
-  const selectedPlan = activeCatalog?.plans?.find((plan) => plan.id === selectedPlanId) ?? activeCatalog?.package;
+  const selectedPlan =
+    activeCatalog?.plans?.find((plan) => plan.id === selectedPlanId)
+    ?? activeCatalog?.packages?.find((pkg) => pkg.id === selectedPlanId)
+    ?? activeCatalog?.package;
+  const hasMultiPointPackages = Boolean(!activeCatalog?.plans && activeCatalog?.packages && activeCatalog.packages.length > 1);
   const startPayment = async () => {
     setCreatingOrder(true);
     setError(null);
@@ -203,17 +213,47 @@ export default function SchoolRechargeModal({
         </div>
 
         <div className="space-y-4 px-5 py-5">
-          <div className="rounded-xl border border-[color:var(--t-br10)] bg-[var(--t-muted)] px-4 py-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="text-[13px] text-[var(--t-text-muted)]">{activeCatalog?.plans ? "选择订阅周期" : "充值套餐"}</span>
-              <span className="text-[18px] font-semibold text-[var(--t-text-heading)]">
-                ¥{(selectedPlan?.amountYuan ?? 100).toFixed(2)}
-              </span>
+          {!order && hasMultiPointPackages && activeCatalog?.packages ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              {activeCatalog.packages.map((pkg) => {
+                const active = selectedPlan?.id === pkg.id;
+                return (
+                  <button
+                    key={pkg.id}
+                    type="button"
+                    disabled={creatingOrder}
+                    onClick={() => setSelectedPlanId(pkg.id)}
+                    className={`rounded-xl border px-3.5 py-3 text-left transition ${
+                      active
+                        ? "border-blue-500 bg-blue-500/10"
+                        : "border-[color:var(--t-br10)] bg-[var(--t-muted)] hover:border-[color:var(--t-br12)]"
+                    }`}
+                  >
+                    <div className="text-[18px] font-semibold text-[var(--t-text-heading)]">
+                      ¥{pkg.amountYuan.toFixed(2)}
+                    </div>
+                    <div className="mt-1 text-[13px] font-medium text-[var(--t-text)]">
+                      获得 {pkg.points.toLocaleString()} 积分
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-            <div className="mt-1 text-right text-[13px] font-medium text-[var(--t-text)]">
-              {activeCatalog?.plans ? `${selectedPlan?.months ?? 1} 个月 · 期间不限量使用` : `获得 ${(activeCatalog?.package.points ?? 1000).toLocaleString()} 积分`}
+          ) : (
+            <div className="rounded-xl border border-[color:var(--t-br10)] bg-[var(--t-muted)] px-4 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[13px] text-[var(--t-text-muted)]">{activeCatalog?.plans ? "选择订阅周期" : "充值套餐"}</span>
+                <span className="text-[18px] font-semibold text-[var(--t-text-heading)]">
+                  ¥{(order?.amountYuan ?? selectedPlan?.amountYuan ?? 100).toFixed(2)}
+                </span>
+              </div>
+              <div className="mt-1 text-right text-[13px] font-medium text-[var(--t-text)]">
+                {activeCatalog?.plans
+                  ? `${selectedPlan?.months ?? 1} 个月 · 期间不限量使用`
+                  : `获得 ${(order?.points ?? selectedPlan?.points ?? activeCatalog?.package.points ?? 1000).toLocaleString()} 积分`}
+              </div>
             </div>
-          </div>
+          )}
 
           {!order && activeCatalog?.plans ? <div className="grid grid-cols-2 gap-2">{activeCatalog.plans.map((plan) => {
             const savings = Math.max(0, (plan.regularAmountYuan ?? plan.amountYuan) - plan.amountYuan);

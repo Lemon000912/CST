@@ -271,6 +271,16 @@ export async function fetchRechargeCatalog(): Promise<RechargeCatalog> {
       const plan = item as Record<string, unknown>;
       return { id: String(plan.id), name: String(plan.name), months: finiteNumber(plan.months), amountFen: finiteNumber(plan.amountFen), amountYuan: finiteNumber(plan.amountYuan), regularAmountYuan: finiteNumber(plan.regularAmountYuan), points: 0, pointUnits: 1 };
     }) : undefined,
+    packages: Array.isArray(data.packages) ? data.packages.map((item) => {
+      const pkg = item as Record<string, unknown>;
+      return {
+        id: String(pkg.id),
+        amountFen: finiteNumber(pkg.amountFen),
+        amountYuan: finiteNumber(pkg.amountYuan, finiteNumber(pkg.amountFen) / 100),
+        points: finiteNumber(pkg.points),
+        pointUnits: finiteNumber(pkg.pointUnits),
+      };
+    }) : undefined,
     package: {
       id: String(pack.id),
       amountFen: finiteNumber(pack.amountFen),
@@ -294,7 +304,7 @@ export async function createRechargeOrder(provider: RechargeProvider, planId?: s
   const res = await fetch(isWechat ? "/api/pay/wechat/native" : "/api/v1/billing/recharge/orders", {
     method: "POST",
     headers: headersJson({ "Idempotency-Key": createIdempotencyKey() }),
-    body: JSON.stringify(isWechat ? { planId } : { provider }),
+    body: JSON.stringify(isWechat ? { planId } : { provider, planId }),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw apiErrorFrom(res.status, data, `创建充值订单失败（${res.status}）`);

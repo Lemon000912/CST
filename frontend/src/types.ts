@@ -7,17 +7,20 @@ export type PointBalance = {
 
 export type RechargeProvider = "alipay" | "wechat";
 
+export type RechargePackageItem = {
+  id: string;
+  name?: string;
+  months?: number;
+  amountFen: number;
+  amountYuan: number;
+  points: number;
+  pointUnits: number;
+};
+
 export type RechargeCatalog = {
   plans?: Array<{ id: string; name: string; months: number; amountFen: number; amountYuan: number; regularAmountYuan?: number; points: number; pointUnits: number }>;
-  package: {
-    id: string;
-    name?: string;
-    months?: number;
-    amountFen: number;
-    amountYuan: number;
-    points: number;
-    pointUnits: number;
-  };
+  packages?: RechargePackageItem[];
+  package: RechargePackageItem;
   providers: Array<{
     id: RechargeProvider;
     label: string;

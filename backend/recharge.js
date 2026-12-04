@@ -15,6 +15,19 @@ export const RECHARGE_PACKAGE = Object.freeze({
   pointUnits: 1_000 * POINT_UNITS,
 });
 
+export const SCHOOL_RECHARGE_PACKAGE_50 = Object.freeze({
+  id: "cny50_points450",
+  amountFen: 5_000,
+  amountYuan: 50,
+  points: 450,
+  pointUnits: 450 * POINT_UNITS,
+});
+
+export const SCHOOL_RECHARGE_PACKAGES = Object.freeze([
+  SCHOOL_RECHARGE_PACKAGE_50,
+  RECHARGE_PACKAGE,
+]);
+
 export const FINANCE_SUBSCRIPTION_PLANS = Object.freeze([
   { id: "finance_month", name: "月度订阅", months: 1, amountYuan: 980 },
   { id: "finance_quarter", name: "季度订阅", months: 3, amountYuan: 2280 },
@@ -32,14 +45,18 @@ export function getFinanceSubscription(planId) {
   return FINANCE_SUBSCRIPTION_PLANS.find((plan) => plan.id === planId) || null;
 }
 
-export function getEffectiveRechargePackage() {
+export function getEffectiveRechargePackage(pkg = RECHARGE_PACKAGE) {
   const testMode = String(process.env.WECHAT_PAY_TEST_MODE ?? "").trim().toLowerCase() === "true";
-  if (!testMode) return RECHARGE_PACKAGE;
+  if (!testMode) return pkg;
   return Object.freeze({
-    ...RECHARGE_PACKAGE,
+    ...pkg,
     amountFen: 1,
     amountYuan: 0.01,
   });
+}
+
+export function getEffectiveSchoolRechargePackages() {
+  return SCHOOL_RECHARGE_PACKAGES.map((pkg) => getEffectiveRechargePackage(pkg));
 }
 
 const PROVIDERS = new Set(["alipay", "wechat"]);
@@ -162,6 +179,17 @@ export function getRechargeCatalog(edition = "school") {
     package: FINANCE_SUBSCRIPTION_PLANS[0],
     providers: [{ id: "wechat", label: "微信支付", enabled: availability.wechat }],
   };
+  if (edition === "school") {
+    const packages = getEffectiveSchoolRechargePackages();
+    return {
+      packages,
+      package: packages[0],
+      providers: [
+        { id: "alipay", label: "支付宝", enabled: availability.alipay },
+        { id: "wechat", label: "微信支付", enabled: availability.wechat },
+      ],
+    };
+  }
   return {
     package: getEffectiveRechargePackage(),
     providers: [
@@ -193,22 +221,41 @@ async function markCreateFailed(orderId, error) {
   }
 }
 
+function resolveRechargePackage(planId, edition) {
+  if (edition === "finance") {
+    return getFinanceSubscription(planId);
+  }
+  if (edition === "school") {
+    return getEffectiveSchoolRechargePackages().find((pkg) => pkg.id === planId) || null;
+  }
+  if (edition === "enterprise") {
+    const pkg = getEffectiveRechargePackage();
+    return pkg.id === planId ? pkg : null;
+  }
+  return (
+    getFinanceSubscription(planId)
+    || getEffectiveSchoolRechargePackages().find((pkg) => pkg.id === planId)
+    || null
+  );
+}
+
 export async function createRechargeOrder({
   userId,
   provider,
   idempotencyKey,
   planId = RECHARGE_PACKAGE.id,
+  edition,
   createProviderOrderImpl = createProviderOrder,
 }) {
-  const activePackage = getFinanceSubscription(planId) || getEffectiveRechargePackage();
   const normalizedUserId = requiredText(userId, "userId", 128);
   const normalizedProvider = requiredText(provider, "provider", 32).toLowerCase();
   const normalizedKey = requiredText(idempotencyKey, "idempotencyKey", 200);
   const normalizedPlanId = requiredText(planId, "planId", 100);
+  const activePackage = resolveRechargePackage(normalizedPlanId, edition);
   if (!PROVIDERS.has(normalizedProvider)) {
     throw new BillingError("unsupported-payment-provider", "不支持的支付方式", 400);
   }
-  if (normalizedPlanId !== activePackage.id) {
+  if (!activePackage || normalizedPlanId !== activePackage.id) {
     throw new BillingError("recharge-plan-not-found", "充值套餐不存在或已下架", 404);
   }
   const availability = getPaymentProviderAvailability();
