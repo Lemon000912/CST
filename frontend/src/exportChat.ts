@@ -343,22 +343,22 @@ export function sessionsToMarkdown(sessions: ChatSession[]): string {
 function sessionsToHtml(sessions: ChatSession[]): string {
   const blocks: string[] = [];
   blocks.push(
-    `<div style="font-family:system-ui,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;font-size:14.5px;line-height:1.65;color:#111;">`,
+    `<div style="font-family:system-ui,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;font-size:17px;line-height:1.7;color:#111;">`,
   );
   const pdfTitleSuffix = SCHOOL_WATERMARK_ENABLED
-    ? ` <span style="font-size:14px;font-weight:400;color:#2563eb;margin-left:8px;">${WATERMARK_SITE_URL}</span>`
+    ? ` <span style="font-size:16px;font-weight:400;color:#2563eb;margin-left:8px;">${WATERMARK_SITE_URL}</span>`
     : "";
-  blocks.push(`<h1 style="font-size:24px;margin:0 0 12px;">${APP_EXPORT_DOC_TITLE}${pdfTitleSuffix}</h1>`);
+  blocks.push(`<h1 style="font-size:28px;margin:0 0 12px;">${APP_EXPORT_DOC_TITLE}${pdfTitleSuffix}</h1>`);
   blocks.push(
-    `<p style="font-size:13px;color:#555;margin:0 0 16px;">导出 ${escapeHtml(new Date().toLocaleString("zh-CN"))} · 共 ${sessions.length} 个会话</p>`,
+    `<p style="font-size:15px;color:#555;margin:0 0 18px;">导出 ${escapeHtml(new Date().toLocaleString("zh-CN"))} · 共 ${sessions.length} 个会话</p>`,
   );
 
   for (let i = 0; i < sessions.length; i++) {
     const s = sessions[i];
     if (i > 0) blocks.push(`<div style="page-break-before:always;"></div>`);
-    blocks.push(`<h2 style="font-size:20px;margin:18px 0 8px;border-bottom:1px solid #ddd;padding-bottom:5px;">${escapeHtml(s.title)}</h2>`);
+    blocks.push(`<h2 style="font-size:23px;margin:20px 0 8px;border-bottom:1px solid #ddd;padding-bottom:6px;">${escapeHtml(s.title)}</h2>`);
     blocks.push(
-      `<p style="color:#666;font-size:12.5px;margin:0 0 12px;">ID ${escapeHtml(s.id)} · ${escapeHtml(new Date(s.updatedAt).toLocaleString("zh-CN"))}</p>`,
+      `<p style="color:#666;font-size:14.5px;margin:0 0 14px;">ID ${escapeHtml(s.id)} · ${escapeHtml(new Date(s.updatedAt).toLocaleString("zh-CN"))}</p>`,
     );
     if (!s.messages.length) {
       blocks.push(`<p style="color:#888;">（无消息）</p>`);
@@ -366,36 +366,36 @@ function sessionsToHtml(sessions: ChatSession[]): string {
     }
     for (const m of s.messages) {
       blocks.push(
-        `<h3 style="font-size:16px;margin:16px 0 8px;color:#1d4ed8;">${m.role === "user" ? "用户" : "助手"}</h3>`,
+        `<h3 style="font-size:19px;margin:18px 0 8px;color:#1d4ed8;">${m.role === "user" ? "用户" : "助手"}</h3>`,
       );
       if (m.content?.trim()) {
         blocks.push(
-          `<pre style="white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:0 0 10px;padding:10px 12px;background:#f6f6f6;border-radius:6px;font-size:14px;line-height:1.65;">${escapeHtml(m.content.trim())}</pre>`,
+          `<pre style="white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:0 0 12px;padding:12px 14px;background:#f6f6f6;border-radius:6px;font-size:16.5px;line-height:1.7;">${escapeHtml(m.content.trim())}</pre>`,
         );
       }
       const meta = m.meta;
       if (meta?.synthesis?.trim()) {
-        blocks.push(`<p style="font-size:14.5px;font-weight:600;margin:12px 0 6px;">结论与方案</p>`);
+        blocks.push(`<p style="font-size:17px;font-weight:600;margin:14px 0 6px;">结论与方案</p>`);
         blocks.push(
-          `<pre style="white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:0 0 10px;padding:10px 12px;background:#f0faf6;border-radius:6px;font-size:14px;line-height:1.65;">${escapeHtml(meta.synthesis.trim())}</pre>`,
+          `<pre style="white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:0 0 12px;padding:12px 14px;background:#f0faf6;border-radius:6px;font-size:16.5px;line-height:1.7;">${escapeHtml(meta.synthesis.trim())}</pre>`,
         );
       }
       if (meta?.synthesisPlan && typeof meta.synthesisPlan === "object") {
-        blocks.push(`<p style="font-size:14.5px;font-weight:600;margin:12px 0 6px;">synthesisPlan（JSON）</p>`);
+        blocks.push(`<p style="font-size:17px;font-weight:600;margin:14px 0 6px;">synthesisPlan（JSON）</p>`);
         blocks.push(
-          `<pre style="white-space:pre-wrap;word-break:break-word;margin:0 0 10px;padding:10px 12px;background:#f6f6f6;border-radius:6px;font-size:12px;line-height:1.5;">${escapeHtml(JSON.stringify(meta.synthesisPlan, null, 2))}</pre>`,
+          `<pre style="white-space:pre-wrap;word-break:break-word;margin:0 0 12px;padding:12px 14px;background:#f6f6f6;border-radius:6px;font-size:14px;line-height:1.55;">${escapeHtml(JSON.stringify(meta.synthesisPlan, null, 2))}</pre>`,
         );
       }
       if (m.papers?.length) {
-        blocks.push(`<p style="font-size:14.5px;font-weight:600;margin:12px 0 6px;">文献</p><ul style="margin:0;padding-left:20px;">`);
+        blocks.push(`<p style="font-size:17px;font-weight:600;margin:14px 0 6px;">文献</p><ul style="margin:0;padding-left:22px;">`);
         for (const p of m.papers) {
-          blocks.push(`<li style="margin-bottom:8px;">`);
+          blocks.push(`<li style="margin-bottom:10px;">`);
           blocks.push(`<div style="font-weight:600;">${escapeHtml(p.title)}</div>`);
           blocks.push(
-            `<div style="font-size:13px;color:#444;">${escapeHtml(p.authors.join(", "))}</div>`,
+            `<div style="font-size:15px;color:#444;">${escapeHtml(p.authors.join(", "))}</div>`,
           );
           blocks.push(
-            `<div style="font-size:13px;"><a href="${escapeHtml(p.absUrl)}">摘要</a> · <a href="${escapeHtml(p.pdfUrl)}">PDF</a></div>`,
+            `<div style="font-size:15px;"><a href="${escapeHtml(p.absUrl)}">摘要</a> · <a href="${escapeHtml(p.pdfUrl)}">PDF</a></div>`,
           );
           blocks.push(`</li>`);
         }
